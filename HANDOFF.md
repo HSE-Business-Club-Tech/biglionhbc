@@ -47,7 +47,8 @@
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
 - [ ] Ключи: Yandex API-ключ + folder_id, сервисный аккаунт Google + ID календаря, список лидов.
 - [ ] Справочник людей: поле email в people (миграция), команда /email @user addr для админов/руководства.
-- [ ] Приглашения участникам встреч по email: SMTP клубной почты (Яндекс 360 или Gmail app password),
+- [ ] Приглашения участникам встреч по email: SMTP клубной почты **hsebusinessclub2017@gmail.com**
+      (выбрано 2026-12-03; smtp.gmail.com:465 SSL, логин = полный адрес, пароль приложения Google),
       .ics METHOD:REQUEST, только участникам; настройки в config.yaml (smtp host/user/password/from).
 - [ ] Аренда VPS, сборка и запуск контейнера по README (есть Dockerfile), /bind во всех чатах.
 - [ ] Хостинг дашборда вне Perplexity: отдавать dashboard/ с самого сервера под паролем (рекомендуется) или через закрытый хостинг.
