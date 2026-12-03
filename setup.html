@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Большой Лев · Настройка ключей</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f5f7;--surface:#fff;--border:#dfe3ea;--text:#141a26;--muted:#5d6677;--primary:#0f2d69;--primary-hl:#e3e9f5;--success:#2f6b2a;--success-hl:#e2eedf;--error:#a3263a;--radius:.75rem}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'Onest','Segoe UI',system-ui,sans-serif;font-size:15px;line-height:1.55}
+header{background:var(--primary);color:#fff}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 24px}
+.mark{width:36px;height:36px;border-radius:8px;background:#fff;color:var(--primary);display:grid;place-items:center;font-weight:700}
+.brand{display:flex;align-items:center;gap:12px}
+h1{font-size:20px;margin:0;font-weight:600}
+.brand p{margin:0;font-size:12px;opacity:.75}
+header a{color:#fff;font-size:13px;text-decoration:none;opacity:.85}
+header a:hover{opacity:1}
+main{padding:32px 0 48px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px;margin-bottom:20px}
+h2{font-size:17px;margin:0 0 4px;font-weight:600}
+.sub{color:var(--muted);font-size:13px;margin:0 0 18px}
+label{display:block;font-weight:500;font-size:13px;margin:16px 0 6px}
+input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:14px;background:#fff;color:var(--text)}
+input:focus{outline:2px solid var(--primary-hl);border-color:var(--primary)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.hint{color:var(--muted);font-size:12.5px;margin-top:6px}
+.hint code{background:var(--primary-hl);padding:1px 5px;border-radius:4px;font-size:12px}
+button.save{width:100%;padding:14px;border:0;border-radius:10px;background:var(--primary);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+button.save:hover{background:#0a2150}
+button.save:disabled{opacity:.6;cursor:default}
+#status{margin-top:16px;padding:12px 16px;border-radius:8px;font-size:14px;display:none}
+#status.ok{display:block;background:var(--success-hl);color:var(--success)}
+#status.err{display:block;background:#f6dfe3;color:var(--error)}
+.note{background:var(--primary-hl);border-radius:8px;padding:12px 16px;font-size:13px;margin-bottom:20px}
+footer{color:var(--muted);font-size:12px;padding-bottom:24px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><div class="mark">БЛ</div><div><h1>Настройка «Большого Льва»</h1><p>Бот @biglionhbc_agent · ключи и доступы</p></div></div>
+  <a href="/">← Дашборд</a>
+</div></header>
+<main class="wrap">
+  <div class="note">Заполненное сохраняется в файл <b>config.yaml</b> на этом компьютере. Файл исключён из GitHub — ключи наружу не уйдут. Поля можно заполнять частями: сохраняйте и возвращайтесь позже.</div>
+
+  <form id="f">
+  <div class="card">
+    <h2>1 · Telegram</h2>
+    <p class="sub">Бот уже создан в @BotFather, Privacy Mode отключён.</p>
+    <label for="telegram_token">Токен бота</label>
+    <input class="mono" id="telegram_token" placeholder="123456789:AAE…" autocomplete="off">
+    <div class="hint">@BotFather → /mybots → @biglionhbc_agent → API Token. Если токен утерян — там же /revoke и перевыпуск.</div>
+    <label for="admins">Ваш Telegram user_id (администратор бота)</label>
+    <input class="mono" id="admins" placeholder="123456789" inputmode="numeric" autocomplete="off">
+    <div class="hint">Узнать: @userinfobot → /start. Нужен, чтобы команды /bind и /role слушались только вас.</div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Yandex AI Studio</h2>
+    <p class="sub">Модель, которая читает чаты и вытаскивает поручения. Данные остаются в РФ.</p>
+    <label for="llm_api_key">API-ключ сервисного аккаунта</label>
+    <input class="mono" id="llm_api_key" placeholder="AQVN…" autocomplete="off">
+    <div class="hint">Консоль Yandex Cloud → сервисный аккаунт с ролью <code>ai.languageModels.user</code> → создать API-ключ.</div>
+    <label for="llm_project">ID каталога (folder_id)</label>
+    <input class="mono" id="llm_project" placeholder="b1g…" autocomplete="off">
+    <div class="hint">Виден на главной странице каталога в консоли. Модель подставится автоматически: <code>gpt://&lt;folder_id&gt;/aliceai-llm-flash</code>.</div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Google Календарь <span style="font-weight:400;color:var(--muted);font-size:13px">— можно позже</span></h2>
+    <p class="sub">Нужен только для автоматического создания встреч.</p>
+    <label for="calendar_id">ID клубного календаря</label>
+    <input class="mono" id="calendar_id" placeholder="xxxx@group.calendar.google.com" autocomplete="off">
+    <div class="hint">Настройки календаря → «Идентификатор календаря». Календарь нужно расшарить на e-mail сервисного аккаунта с правом «Вносить изменения в мероприятия». JSON-ключ аккаунта положить в <code>secrets/google-sa.json</code> в папке проекта.</div>
+  </div>
+
+  <div class="card">
+    <h2>4 · Дашборд <span style="font-weight:400;color:var(--muted);font-size:13px">— можно позже</span></h2>
+    <label for="dashboard_url">Публичная ссылка на дашборд</label>
+    <input class="mono" id="dashboard_url" placeholder="https://…" autocomplete="off">
+    <div class="hint">Появится после развёртывания на сервере. Используется в команде /dashboard и в сводках.</div>
+  </div>
+
+  <button class="save" type="submit">Сохранить в config.yaml</button>
+  <div id="status"></div>
+  </form>
+
+  <footer>Локальная страница настройки проекта «Большой Лев» (biglionhbc). Ничего не отправляется в интернет — только запись в локальный файл.</footer>
+</main>
+<script>
+const ids = ['telegram_token','admins','llm_api_key','llm_project','calendar_id','dashboard_url'];
+const status = document.getElementById('status');
+fetch('/api/config').then(r=>r.json()).then(cfg=>{ for (const id of ids) if (cfg[id]) document.getElementById(id).value = cfg[id]; }).catch(()=>{});
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button.save'); btn.disabled = true;
+  const data = Object.fromEntries(ids.map(id => [id, document.getElementById(id).value.trim()]));
+  try {
+    const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)});
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'ошибка');
+    status.className = 'ok'; status.id = 'status';
+    status.textContent = 'Сохранено в config.yaml. Можно закрыть страницу или заполнить остальное позже.';
+  } catch (err) {
+    status.className = 'err';
+    status.textContent = 'Не сохранилось: ' + err.message + '. Проверьте, что предпросмотр запущен.';
+  } finally { btn.disabled = false; }
+});
+</script>
+</body>
+</html>
