@@ -1,0 +1,42 @@
+# Скопируйте в config.yaml и заполните. config.yaml и ключи в git не коммитить.
+telegram_token: "123456:ABC..."          # от @BotFather
+admins: [111111111]                       # Telegram user_id тех, кто может /bind и /role (например, операционный директор)
+timezone: Europe/Moscow
+db_path: data/club.db
+
+llm:                                      # любой OpenAI-совместимый API
+  # Вариант по умолчанию — Yandex AI Studio:
+  api_key: "AQVN..."                      # API-ключ сервисного аккаунта
+  base_url: https://ai.api.cloud.yandex.net/v1
+  project: "b1g..."                       # ID каталога (folder_id)
+  model: "gpt://b1g.../aliceai-llm-flash" # или gpt://<folder_id>/aliceai-llm, .../deepseek-v4.1-flash
+  # OpenAI (только с зарубежного сервера): api_key: "sk-...", base_url: null, project: null, model: gpt-4.1-mini
+  stt_model: whisper-1                    # расшифровка голосовых с планёрок
+
+google_calendar:
+  service_account_file: secrets/google-sa.json
+  calendar_id: "xxxx@group.calendar.google.com"   # клубный календарь, расшарен на e-mail сервисного аккаунта
+  default_duration_min: 60
+
+min_confidence: 0.6                       # ниже — бот игнорирует
+review_confidence: 0.8                    # ниже — бот записывает задачу с пометкой «проверить»
+auto_status_confidence: 0.85              # «сделал»/перенос от исполнителя или лида применяется сам, иначе — на разбор руководству
+
+notify:
+  heads_only: true                        # текущий этап: напоминания, сводки и отчёты — только в чат главных руководителей
+
+artifacts:                                # ссылки с этих доменов из чатов направлений попадают в «Артефакты»
+  domains: [docs.google.com, drive.google.com, notion.so, notion.site, figma.com, miro.com, weeek.net, disk.yandex.ru]
+process_unbound_chats: false              # обрабатывать только чаты, привязанные через /bind
+
+schedule:
+  batch_minutes: 10                       # как часто разбирать новые сообщения
+  export_minutes: 30                      # как часто обновлять дашборд
+  reminder_hour: 10
+  digest_weekday: 1                       # 0=вс, 1=пн … — сводка утром в день планёрки
+  digest_hour: 10
+
+dashboard:
+  dir: dashboard                          # сюда пишется data.js
+  git_push: false                         # true — коммитить data.js и пушить (GitHub Pages)
+  url: "https://..."                      # ссылка для /dashboard и сводок

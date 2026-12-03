@@ -1,0 +1,10 @@
+{
+  "name": "hse-club-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Управленческий дашборд Бизнес-клуба ВШЭ (статический предпросмотр)",
+  "scripts": {
+    "dev": "node serve.mjs",
+    "start": "node serve.mjs"
+  }
+}

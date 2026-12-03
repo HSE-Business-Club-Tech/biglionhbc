@@ -1,0 +1,5 @@
+config.yaml
+secrets/
+data/
+__pycache__/
+.venv/

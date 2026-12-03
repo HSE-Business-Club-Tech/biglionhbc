@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бизнес-Клуб ВШЭ · Управленческий дашборд</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --text-xs:clamp(.75rem,.7rem + .25vw,.875rem);
+  --text-sm:clamp(.875rem,.8rem + .35vw,1rem);
+  --text-base:clamp(1rem,.95rem + .25vw,1.125rem);
+  --text-lg:clamp(1.125rem,1rem + .75vw,1.5rem);
+  --text-xl:clamp(1.5rem,1.2rem + 1.25vw,2.25rem);
+  --space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.25rem;--space-6:1.5rem;--space-8:2rem;--space-10:2.5rem;--space-12:3rem;
+  --bg:#f4f5f7;--surface:#ffffff;--surface-2:#f9fafb;--offset:#eef0f4;--border:#dfe3ea;--divider:#e8ebf0;
+  --text:#141a26;--muted:#5d6677;--faint:#9aa2b1;
+  --primary:#0f2d69;--primary-hover:#0a2150;--primary-hl:#e3e9f5;
+  --success:#2f6b2a;--success-hl:#e2eedf;
+  --warning:#9a4a12;--warning-hl:#f6e6d8;
+  --error:#a3263a;--error-hl:#f6dfe3;
+  --gold:#a77a00;--gold-hl:#f5ecd2;
+  --radius-sm:.375rem;--radius-md:.5rem;--radius-lg:.75rem;
+  --shadow-sm:0 1px 2px rgba(15,25,45,.06);--shadow-md:0 4px 14px rgba(15,25,45,.07);
+  --t:180ms cubic-bezier(.16,1,.3,1);
+  --font:'Onest','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:7rem}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--text-sm);line-height:1.5;-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums lining-nums}
+a{color:var(--primary)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 var(--space-6)}
+header.top{background:var(--primary);color:#fff}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding-block:var(--space-5)}
+.brand{display:flex;align-items:center;gap:var(--space-3)}
+.mark{width:36px;height:36px;border-radius:var(--radius-md);background:#fff;color:var(--primary);display:grid;place-items:center;font-weight:700;font-size:var(--text-sm);letter-spacing:-.02em}
+.brand h1{font-size:var(--text-lg);margin:0;font-weight:600;letter-spacing:-.01em}
+.brand p{margin:0;font-size:var(--text-xs);opacity:.75}
+.upd{font-size:var(--text-xs);text-align:right;opacity:.85}
+.pill{display:inline-flex;align-items:center;gap:var(--space-1);padding:2px var(--space-2);border-radius:999px;font-size:var(--text-xs);font-weight:500;white-space:nowrap}
+.pill.seed{background:rgba(255,255,255,.14);color:#fff}
+nav.tabs{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);box-shadow:var(--shadow-sm)}
+nav.tabs .wrap{display:flex;gap:var(--space-1);overflow-x:auto;scrollbar-width:none}
+nav.tabs a{padding:var(--space-3) var(--space-3);text-decoration:none;color:var(--muted);font-weight:500;white-space:nowrap;border-bottom:2px solid transparent;transition:color var(--t),border-color var(--t)}
+nav.tabs a:hover{color:var(--text)}
+nav.tabs a.on{color:var(--primary);border-color:var(--primary)}
+main{padding-block:var(--space-8) var(--space-12)}
+section{margin-bottom:var(--space-10)}
+.sh{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-4);flex-wrap:wrap}
+.sh h2{font-size:var(--text-lg);margin:0;font-weight:600;letter-spacing:-.01em}
+.sh .hint{color:var(--muted);font-size:var(--text-xs)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm)}
+.notice{margin-top:var(--space-2);display:flex;gap:var(--space-3);align-items:flex-start;padding:var(--space-4) var(--space-5);background:var(--gold-hl);border:1px solid #e8d9ab;border-radius:var(--radius-lg);margin-bottom:var(--space-6);font-size:var(--text-sm)}
+.notice b{font-weight:600}
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--space-4)}
+.kpi{padding:var(--space-5)}
+.kpi .l{color:var(--muted);font-size:var(--text-xs);font-weight:500;text-transform:uppercase;letter-spacing:.04em}
+.kpi .v{font-size:var(--text-xl);font-weight:600;letter-spacing:-.02em;margin-top:var(--space-1)}
+.kpi .s{color:var(--muted);font-size:var(--text-xs);margin-top:var(--space-1)}
+.kpi .v.sm{font-size:var(--text-lg);line-height:1.25;margin-top:var(--space-2)}
+.kpi.alert .v{color:var(--error)}
+.kpi.warn .v{color:var(--warning)}
+/* OKR */
+.okr{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:var(--space-4)}
+.obj{padding:var(--space-5)}
+.obj h3{margin:0 0 var(--space-4);font-size:var(--text-base);font-weight:600;display:flex;gap:var(--space-2);align-items:center}
+.obj h3 .id{font-size:var(--text-xs);color:var(--primary);background:var(--primary-hl);padding:2px var(--space-2);border-radius:var(--radius-sm)}
+.kr{padding-block:var(--space-3);border-top:1px solid var(--divider)}
+.kr:first-of-type{border-top:0;padding-top:0}
+.kr .t{font-weight:500}
+.kr .m{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:var(--space-3);row-gap:0;color:var(--muted);font-size:var(--text-xs);margin-top:var(--space-1)}
+.kr .m span{white-space:nowrap}
+.bar{height:6px;background:var(--offset);border-radius:999px;overflow:hidden;margin-top:var(--space-2)}
+.bar i{display:block;height:100%;background:var(--primary);border-radius:999px;transition:width .8s var(--t)}
+.nodata{color:var(--faint);font-style:normal}
+/* timeline */
+.tl{display:grid;grid-template-columns:repeat(5,1fr);gap:0}
+.ms{padding:var(--space-4);border-right:1px solid var(--divider);position:relative}
+.ms:last-child{border-right:0}
+.ms .p{font-size:var(--text-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:var(--space-2)}
+.ms .d{width:10px;height:10px;border-radius:50%;background:var(--border);flex:none}
+.ms.past .d{background:var(--faint)}
+.ms.now{background:var(--primary-hl)}
+.ms.now .d{background:var(--primary);box-shadow:0 0 0 4px rgba(15,45,105,.15)}
+.ms .x{margin-top:var(--space-2)}
+.ms .tag{margin-top:var(--space-2)}
+/* filters */
+.filters{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.chip{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:var(--space-1) var(--space-3);border-radius:999px;font:inherit;font-size:var(--text-xs);font-weight:500;cursor:pointer;transition:all var(--t)}
+.chip:hover{border-color:var(--primary)}
+.chip.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.chip .c{opacity:.65;margin-left:var(--space-1)}
+.tgl{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--text-xs);color:var(--muted);cursor:pointer;user-select:none}
+/* kanban */
+.kanban{display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));gap:var(--space-3);overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:var(--space-2)}
+.col{background:var(--offset);border-radius:var(--radius-lg);padding:var(--space-3);min-height:160px}
+.col h4{margin:0 0 var(--space-3);font-size:var(--text-xs);font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);display:flex;justify-content:space-between}
+.tc{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:var(--space-3);margin-bottom:var(--space-2);box-shadow:var(--shadow-sm)}
+.tc .tt{font-weight:500;line-height:1.35}
+.tc .meta{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-2)}
+.tag{display:inline-block;white-space:nowrap;font-size:var(--text-xs);padding:1px var(--space-2);border-radius:var(--radius-sm);background:var(--offset);color:var(--muted);font-weight:500}
+.tag.dept{background:var(--primary-hl);color:var(--primary)}
+.tag.over{background:var(--error-hl);color:var(--error)}
+.tag.soon{background:var(--warning-hl);color:var(--warning)}
+.tag.ok{background:var(--success-hl);color:var(--success)}
+.tag.unc{background:var(--gold-hl);color:var(--gold)}
+.lanes{display:grid;grid-template-columns:150px minmax(380px,2.2fr) repeat(4,minmax(170px,1fr));gap:var(--space-2);overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:var(--space-2)}
+.lanes .hd{font-size:var(--text-xs);font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:var(--space-2) var(--space-3)}
+.lanes .ln{padding:var(--space-3);font-weight:600;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);position:sticky;left:0;z-index:1}
+.lanes .ln small{display:block;font-weight:400;color:var(--muted);font-size:var(--text-xs)}
+.lanes .cell{background:var(--offset);border-radius:var(--radius-md);padding:var(--space-2);min-height:56px}
+.lanes .cell{display:grid;gap:var(--space-2);align-content:start}.lanes .cell.wide{grid-template-columns:1fr 1fr}.lanes .cell .tc{margin:0;padding:var(--space-2) var(--space-3)}
+.tc.mini .tt{font-size:var(--text-xs);font-weight:500}.tc.mini .meta{margin-top:var(--space-1)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-left:var(--space-1);vertical-align:middle}
+@media (max-width:560px){.lanes{grid-template-columns:110px repeat(5,70vw)}.lanes .cell.wide{grid-template-columns:1fr}}
+.empty{color:var(--muted);font-size:var(--text-xs);text-align:center;padding:var(--space-6) var(--space-2)}
+/* tables */
+.tbl{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
+.tbl th{text-align:left;font-size:var(--text-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border);background:var(--surface-2);position:sticky;top:0}
+.tbl td{padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--divider);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tscroll{overflow-x:auto}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)}
+.pad{padding:var(--space-5)}
+.pad h3{margin:0 0 var(--space-3);font-size:var(--text-base);font-weight:600}
+.list{margin:0;padding:0;list-style:none}
+.list li{padding:var(--space-2) 0;border-top:1px solid var(--divider);display:flex;justify-content:space-between;gap:var(--space-3)}
+.list li:first-child{border-top:0}
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--space-3)}
+.step{padding:var(--space-4)}
+.step .n{font-size:var(--text-xs);font-weight:600;color:var(--primary)}
+.step .h{font-weight:600;margin:var(--space-1) 0}
+.step .b{color:var(--muted);font-size:var(--text-xs)}
+footer{color:var(--muted);font-size:var(--text-xs);padding-bottom:var(--space-8)}
+@media (max-width:900px){
+  .tl{grid-template-columns:1fr}.ms{border-right:0;border-bottom:1px solid var(--divider)}.ms:last-child{border-bottom:0}
+  .grid2{grid-template-columns:1fr}.flow{grid-template-columns:1fr 1fr}
+}
+@media (max-width:560px){
+  .wrap{padding:0 var(--space-4)}
+  header.top .wrap{flex-direction:column;align-items:flex-start}.upd{text-align:left}
+  .okr{grid-template-columns:1fr}.flow{grid-template-columns:1fr}
+  .kanban{grid-template-columns:repeat(5,82vw)}
+}
+
+/* views */
+.view{display:none}.view.on{display:block}
+.seg{display:inline-flex;background:var(--offset);border-radius:var(--radius-md);padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;font:inherit;font-size:var(--text-xs);font-weight:500;color:var(--muted);padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);cursor:pointer;transition:all var(--t)}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.seg button .c{opacity:.6;margin-left:var(--space-1)}
+.bar2{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap;margin-bottom:var(--space-4)}
+.tag.k-project{background:var(--primary-hl);color:var(--primary)}
+.tag.k-ops{background:var(--offset);color:var(--muted)}
+.tag.k-recurring{background:var(--success-hl);color:var(--success)}
+.tag.ev{background:#efe7f6;color:#5b3a86}
+.tag.rev{background:var(--gold-hl);color:var(--gold)}
+.lanes.st{grid-template-columns:190px minmax(330px,2fr) repeat(4,minmax(170px,1fr))}
+.lanes .ln .hint2{display:block;font-weight:400;color:var(--muted);font-size:var(--text-xs);margin-top:2px;line-height:1.35}
+.cnt{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
+.cnt .card{padding:var(--space-4)}
+.cnt .l{font-size:var(--text-xs);color:var(--muted);font-weight:500}
+.cnt .v{font-size:var(--text-lg);font-weight:600;margin-top:2px}
+.cnt .s{font-size:var(--text-xs);color:var(--muted)}
+/* calendar */
+.calhd{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)}
+.calhd h3{margin:0;font-size:var(--text-base);font-weight:600;min-width:11ch;text-transform:capitalize}
+.ib{border:1px solid var(--border);background:var(--surface);border-radius:var(--radius-md);width:32px;height:32px;display:grid;place-items:center;cursor:pointer;font:inherit;color:var(--text)}
+.ib:hover{border-color:var(--primary)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--divider);border-left:1px solid var(--divider)}
+.cal .dh{font-size:var(--text-xs);font-weight:600;color:var(--muted);text-transform:uppercase;padding:var(--space-2);border-right:1px solid var(--divider);border-bottom:1px solid var(--divider);background:var(--surface-2)}
+.cal .dc{min-height:92px;padding:var(--space-1) var(--space-2);border-right:1px solid var(--divider);border-bottom:1px solid var(--divider);font-size:var(--text-xs)}
+.cal .dc.out{background:var(--surface-2);color:var(--faint)}
+.cal .dc.today .n{background:var(--primary);color:#fff;border-radius:999px;padding:0 6px}
+.cal .n{font-weight:600;display:inline-block;margin-bottom:2px}
+.cal .e{display:block;background:#efe7f6;color:#5b3a86;border-radius:var(--radius-sm);padding:1px 6px;margin-top:2px;font-weight:500;line-height:1.3}
+.cal .p{display:block;border-left:2px solid var(--border);padding-left:5px;margin-top:2px;color:var(--muted);line-height:1.3}
+.cal .p.over{border-color:var(--error);color:var(--error)}
+.evl{display:grid;gap:var(--space-3)}
+.evc{padding:var(--space-4) var(--space-5);display:grid;grid-template-columns:110px 1fr 220px;gap:var(--space-4);align-items:start}
+.evc .dt{font-weight:600}
+.evc .dt small{display:block;color:var(--muted);font-weight:400;font-size:var(--text-xs)}
+.evc .tt{font-weight:600}
+.evc .nt{color:var(--muted);font-size:var(--text-xs);margin-top:2px}
+.evc .rd{font-size:var(--text-xs);color:var(--muted)}
+details.tpl{margin-top:var(--space-4)}
+details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--space-5)}
+.tplg{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:var(--space-4);padding:0 var(--space-5) var(--space-5)}
+.tplg h4{margin:0 0 var(--space-2);font-size:var(--text-sm)}
+.tplg ol{margin:0;padding-left:1.1rem;font-size:var(--text-xs);color:var(--muted)}
+/* departments */
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--space-3)}
+.dcard{padding:var(--space-4) var(--space-5);text-align:left;cursor:pointer;font:inherit;color:inherit;transition:border-color var(--t),box-shadow var(--t)}
+.dcard:hover{border-color:var(--primary);box-shadow:var(--shadow-md)}
+.dcard .nm{font-weight:600;font-size:var(--text-base)}
+.dcard .ld{color:var(--muted);font-size:var(--text-xs)}
+.dcard .st{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-3)}
+.back{border:0;background:none;color:var(--primary);font:inherit;font-weight:500;cursor:pointer;padding:0;margin-bottom:var(--space-3)}
+.dhead{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--space-4);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.dhead h2{margin:0;font-size:var(--text-xl);font-weight:600;letter-spacing:-.02em}
+.dhead p{margin:var(--space-1) 0 0;color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-4)}
+.mt{margin-top:var(--space-4)}
+.tl3 li{align-items:flex-start}
+.tl3 .r{display:flex;gap:var(--space-1);flex-wrap:wrap;justify-content:flex-end}
+.art a{font-weight:500;text-decoration:none}.art a:hover{text-decoration:underline}
+.cmd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em;background:var(--offset);padding:1px 5px;border-radius:4px;white-space:nowrap}
+.foot{color:var(--muted);font-size:var(--text-xs);margin-top:var(--space-3);line-height:1.8}
+.legend{color:var(--muted);font-size:var(--text-xs);margin-top:var(--space-2);display:flex;gap:var(--space-4);flex-wrap:wrap}
+@media (max-width:900px){.grid3{grid-template-columns:1fr}.cnt{grid-template-columns:1fr 1fr}.evc{grid-template-columns:90px 1fr}.evc .rdw{grid-column:1/-1}}
+@media (max-width:560px){.cal{display:none}.calhd{display:none}.lanes.st{grid-template-columns:120px repeat(5,72vw)}.evc{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">БК</div>
+      <div><h1>Управленческий дашборд</h1><p>Бизнес-Клуб ВШЭ · <span id="year"></span></p></div>
+    </div>
+    <div class="upd"><span id="mode" class="pill seed"></span><div id="updated" class="num" style="margin-top:4px"></div></div>
+  </div>
+</header>
+<nav class="tabs" aria-label="Разделы">
+  <div class="wrap" id="tabs">
+    <a href="#overview" data-v="overview">Обзор</a>
+    <a href="#board" data-v="board">Направления</a>
+    <a href="#heads" data-v="heads">Руководство</a>
+    <a href="#events" data-v="events">Мероприятия</a>
+    <a href="#depts" data-v="depts">Департаменты</a>
+    <a href="#rhythm" data-v="rhythm">Ритм и отчёты</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <div id="notice"></div>
+
+  <!-- ОБЗОР -->
+  <div class="view" id="v-overview">
+    <section>
+      <div class="sh"><h2>Сводка</h2><span class="hint" id="today"></span></div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+    <section>
+      <div class="sh"><h2>Цели года</h2><span class="hint">3 приоритета стратегии · ключевые результаты</span></div>
+      <div class="okr" id="okrs"></div>
+    </section>
+    <section>
+      <div class="sh"><h2>Контрольные точки</h2><span class="hint">Стратегия, слайд 17</span></div>
+      <div class="card tl" id="tl"></div>
+    </section>
+    <section>
+      <div class="grid2">
+        <div class="card pad"><h3>Требует внимания</h3><ul class="list tl3" id="attention"></ul></div>
+        <div class="card pad"><h3>Ближайшие мероприятия</h3><ul class="list tl3" id="nextEvents"></ul></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- НАПРАВЛЕНИЯ -->
+  <div class="view" id="v-board">
+    <section>
+      <div class="sh"><h2>Канбан направлений</h2>
+        <label class="tgl"><input type="checkbox" id="onlyRisk"> Только просрочки и ближайшие 14 дней</label>
+      </div>
+      <div class="bar2"><div class="seg" id="kindSeg" role="group" aria-label="Тип задач"></div></div>
+      <div class="filters" id="filters" role="group" aria-label="Департамент"></div>
+      <div id="deptBoard"></div>
+      <div class="legend"><span><span class="dot" style="margin:0 4px 0 0"></span>статус не подтверждён в чатах или на планёрке</span><span><span class="tag rev">проверить</span> бот записал сам, но не уверен</span></div>
+    </section>
+  </div>
+
+  <!-- РУКОВОДСТВО -->
+  <div class="view" id="v-heads">
+    <section>
+      <div class="sh"><h2>Доска главных руководителей</h2><span class="hint">Президент, операционный директор, директор по стратегии</span></div>
+      <div class="cnt" id="streamCnt"></div>
+      <div class="bar2"><div class="seg" id="kindSegH" role="group" aria-label="Тип задач"></div></div>
+      <div id="headsBoard"></div>
+      <p class="foot">Задачи сюда попадают из чата руководителей, из чатов лидов с руководством и по <span class="cmd">/newtask</span> с меткой <span class="cmd">#лиды</span>, <span class="cmd">#рук</span>, <span class="cmd">#совет</span> или <span class="cmd">#вуз</span>. Поток меняется командой <span class="cmd">/stream T12 совет</span>.</p>
+    </section>
+  </div>
+
+  <!-- МЕРОПРИЯТИЯ -->
+  <div class="view" id="v-events">
+    <section>
+      <div class="sh"><h2>Календарь мероприятий</h2><span class="hint" id="evHint"></span></div>
+      <div class="card pad">
+        <div class="calhd"><button class="ib" id="calPrev" aria-label="Предыдущий месяц">‹</button><h3 id="calTitle"></h3><button class="ib" id="calNext" aria-label="Следующий месяц">›</button><span class="hint" id="calNote" style="color:var(--muted);font-size:var(--text-xs)"></span></div>
+        <div class="cal" id="cal"></div>
+        <div class="legend"><span><span class="tag ev">мероприятие</span></span><span>— срок задачи подготовки</span><span>Даты встреч команды — в Google Календаре</span></div>
+      </div>
+    </section>
+    <section>
+      <div class="sh"><h2>Все мероприятия года</h2><span class="hint">Готовность = закрытые задачи подготовки</span></div>
+      <div class="evl" id="evList"></div>
+      <details class="card tpl"><summary>Шаблоны подготовки и напоминания</summary>
+        <div class="pad" style="padding-top:0;color:var(--muted);font-size:var(--text-xs)">Когда у мероприятия появляется дата (из чата или командой <span class="cmd">/event date E2 18.12</span>), бот создаёт задачи подготовки по шаблону типа и ставит их в направления. При переносе даты сроки сдвигаются. О мероприятии бот напоминает в чат руководителей за <span id="evMarks"></span> дней, с готовностью и ближайшими шагами. Шаблоны — черновик, правятся в <span class="cmd">bot/seed.json</span>.</div>
+        <div class="tplg" id="tpls"></div>
+      </details>
+    </section>
+  </div>
+
+  <!-- ДЕПАРТАМЕНТЫ -->
+  <div class="view" id="v-depts">
+    <section id="deptList">
+      <div class="sh"><h2>Департаменты и направления</h2><span class="hint">Откройте карточку: задачи, мероприятия, артефакты</span></div>
+      <div class="dgrid" id="dgrid"></div>
+    </section>
+    <section id="deptPage" hidden></section>
+  </div>
+
+  <!-- РИТМ -->
+  <div class="view" id="v-rhythm">
+    <section>
+      <div class="sh"><h2>Встречи и поручения</h2><span class="hint">Google Календарь и решения из чатов</span></div>
+      <div class="grid2">
+        <div class="card pad"><h3>Ближайшие встречи</h3><ul class="list" id="meetings"></ul></div>
+        <div class="card pad"><h3>Регулярные циклы</h3><ul class="list tl3" id="recurring"></ul></div>
+      </div>
+      <div class="card" style="margin-top:var(--space-4)">
+        <div class="pad" style="padding-bottom:0"><h3>Журнал решений и поручений</h3></div>
+        <div class="tscroll"><table class="tbl"><thead><tr><th>Дата</th><th>Чат</th><th>Что</th><th>Кто</th><th>Срок</th></tr></thead><tbody id="decisions"></tbody></table></div>
+      </div>
+    </section>
+    <section>
+      <div class="sh"><h2>Работа лидов и направлений</h2><span class="hint">Ежемесячно · черновик проверяет руководство</span></div>
+      <div class="card">
+        <div class="tscroll"><table class="tbl"><thead><tr><th>Направление</th><th>Лид</th><th>В срок</th><th>Просрочки</th><th>Закрыто задач</th><th>Вклад в цели</th><th>Итог месяца</th></tr></thead><tbody id="leadtbl"></tbody></table></div>
+      </div>
+    </section>
+    <section>
+      <div class="sh"><h2>Как обновляется</h2><span class="hint">Один бот во всех чатах</span></div>
+      <div class="flow">
+        <div class="card step"><div class="n">01</div><div class="h">Чаты и планёрки</div><div class="b">Бот молча читает рабочие чаты и итоги еженедельной планёрки лидов.</div></div>
+        <div class="card step"><div class="n">02</div><div class="h">Сам записывает</div><div class="b">Поручения, встречи, мероприятия, решения и смену статусов, а также ссылки на рабочие файлы.</div></div>
+        <div class="card step"><div class="n">03</div><div class="h">Вручную</div><div class="b"><span class="cmd">/newtask</span> — задача свободным текстом. Спорные записи — на разбор руководству.</div></div>
+        <div class="card step"><div class="n">04</div><div class="h">Календарь и доски</div><div class="b">Встречи — в Google Календарь, задачи и мероприятия — на эту страницу.</div></div>
+        <div class="card step"><div class="n">05</div><div class="h">Чат руководителей</div><div class="b">Утренние напоминания, сводка к планёрке, отчёт по лидам раз в месяц.</div></div>
+      </div>
+    </section>
+  </div>
+
+  <footer>Источник целей, сроков и мероприятий: «Стратегия Бизнес-Клуба ВШЭ 2026–2027» (номер слайда у пунктов). Статусы задач приходят из чатов и планёрок через бота.</footer>
+</main>
+
+<script src="data.js"></script>
+<script>
+(function(){
+  const D = window.CLUB_DATA;
+  const TODAY = new Date(); TODAY.setHours(0,0,0,0);
+  const ISO_TODAY = TODAY.getFullYear()+'-'+String(TODAY.getMonth()+1).padStart(2,'0')+'-'+String(TODAY.getDate()).padStart(2,'0');
+  const fmt = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short'});
+  const fmtY = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',year:'numeric'});
+  const fmtM = new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric'});
+  const fmtMo = new Intl.DateTimeFormat('ru-RU',{month:'long'});
+  const nf = new Intl.NumberFormat('ru-RU');
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const dt = iso => new Date(iso.slice(0,10)+'T00:00:00');
+  const dept = Object.fromEntries(D.departments.map(d => [d.id, d]));
+  const evById = Object.fromEntries(D.events.map(e => [e.id, e]));
+  const days = iso => iso ? Math.round((dt(iso) - TODAY)/864e5) : null;
+  const COLS = [['backlog','Бэклог'],['todo','К работе'],['doing','В работе'],['review','На проверке'],['done','Готово']];
+  const KIND = {project:'Проект', ops:'Операционная', recurring:'Цикл'};
+  const KINDS = [['all','Все типы'],['project','Стратегические проекты'],['ops','Операционные'],['recurring','Регулярные циклы']];
+  const EVST = {idea:'идея', planned:'в плане', confirmed:'подтверждено', held:'прошло', cancelled:'отменено'};
+  const EVK = {open:'Открытое', partner:'Партнёрское', forum:'Форум', zk:'Закрытый Клуб', trip:'Поездка'};
+  const deptTasks = D.tasks.filter(t => t.board !== 'heads');
+  const headsTasks = D.tasks.filter(t => t.board === 'heads');
+
+  function cadence(r){
+    if (!r) return '';
+    const wd = {MON:'понедельникам',TUE:'вторникам',WED:'средам',THU:'четвергам',FRI:'пятницам',SAT:'субботам',SUN:'воскресеньям'};
+    const [k,a] = r.split(':');
+    if (k==='weekly') return a ? 'по ' + (wd[a]||a) : 'еженедельно';
+    if (k==='monthly') return a ? 'ежемесячно, ' + a + '-го' : 'ежемесячно';
+    return r;
+  }
+  function risk(t){
+    if (t.status === 'done') return null;
+    const d = days(t.due); if (d === null) return null;
+    if (d < 0) return 'over'; if (d <= 14) return 'soon'; return null;
+  }
+  const isOver = t => risk(t) === 'over';
+
+  $('year').textContent = D.meta.year;
+  $('mode').textContent = D.meta.mode === 'live' ? 'Данные из чатов' : 'Стартовое заполнение из стратегии';
+  $('updated').textContent = 'Обновлено ' + new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(D.meta.updated_at));
+  $('today').textContent = 'Сегодня ' + fmtY.format(TODAY);
+  if (D.meta.mode !== 'live') {
+    $('notice').innerHTML = '<div class="notice"><div><b>Бот ещё не подключён.</b> Цели, сроки, проекты и мероприятия взяты из стратегии. Статусы, ответственные, операционные задачи и артефакты появятся из чатов и планёрок; пункты без подтверждения помечены «нужен статус».</div></div>';
+  }
+
+  /* ---------- общие карточки ---------- */
+  function tagsFor(t, full){
+    const r = risk(t), tags = [];
+    if (t.due) tags.push(`<span class="tag ${r||''} num">${r==='over' ? (full?'срок прошёл · ':'просрочено · ') : ''}${fmt.format(dt(t.due))}</span>`);
+    tags.push(`<span class="tag k-${t.kind}">${t.kind==='recurring' ? esc(cadence(t.recurring)) : KIND[t.kind]}</span>`);
+    if (full || t.owner) tags.push(`<span class="tag">${t.owner ? esc(t.owner) : 'без ответственного'}</span>`);
+    if (t.event_id && evById[t.event_id]) tags.push(`<span class="tag ev" title="${esc(evById[t.event_id].title)}">${esc(shortEv(evById[t.event_id]))}</span>`);
+    if (t.kr) tags.push(`<span class="tag">${t.kr}</span>`);
+    if (t.needs_review) tags.push('<span class="tag rev">проверить</span>');
+    if (full && !t.confirmed) tags.push('<span class="tag unc">нужен статус</span>');
+    return tags.join('');
+  }
+  function shortEv(e){ let t = e.title.replace(/^Конференция /,'').replace(/«.*$/,'').replace(/^Партнёрский ивент/,'Ивент').replace(/ Закрытого Клуба.*$/,' ЗК').trim(); return t.length > 26 ? t.slice(0,25)+'…' : (t || e.id); }
+  function card(t){ return `<div class="tc"><div class="tt">${esc(t.title)}</div><div class="meta">${tagsFor(t,true)}</div></div>`; }
+  function mini(t){ return `<div class="tc mini"><div class="tt">${esc(t.title)}${t.confirmed?'':'<span class="dot" title="Нужен статус"></span>'}</div><div class="meta">${tagsFor(t,false)}</div></div>`; }
+  function seg(el, cur, list, counts, onPick){
+    el.innerHTML = list.map(([k,n]) => `<button class="${k===cur?'on':''}" data-k="${k}" aria-pressed="${k===cur}">${n}<span class="c num">${counts[k]??0}</span></button>`).join('');
+    el.onclick = e => { const b = e.target.closest('button'); if (b) onPick(b.dataset.k); };
+  }
+  function countKinds(list){ const c = {all:list.length}; list.forEach(t => c[t.kind] = (c[t.kind]||0)+1); return c; }
+  function swim(rows, list, wideCls){
+    return '<div class="hd">' + (wideCls==='st'?'Поток':'Направление') + '</div>' + COLS.map(([k,n]) => `<div class="hd">${n} <span class="num">${list.filter(t=>t.status===k).length}</span></div>`).join('') +
+      rows.map(r => `<div class="ln">${esc(r.name)}${r.sub?`<small>${esc(r.sub)}</small>`:''}${r.hint?`<span class="hint2">${esc(r.hint)}</span>`:''}</div>` +
+        COLS.map(([k]) => `<div class="cell ${k==='backlog'?'wide':''}">${list.filter(t=>r.match(t) && t.status===k).map(mini).join('')}</div>`).join('')).join('');
+  }
+  function cycleTable(list){
+    if (!list.length) return '<div class="card"><div class="empty">Регулярных циклов пока нет. Бот добавит их из фраз вроде «каждый понедельник» или по <span class="cmd">/newtask … #регуляр</span></div></div>';
+    return `<div class="card"><div class="tscroll"><table class="tbl"><thead><tr><th>Цикл</th><th>Периодичность</th><th>Направление</th><th>Ответственный</th><th>Следующий срок</th></tr></thead><tbody>${
+      list.map(t => `<tr><td>${esc(t.title)}${t.note?`<div style="color:var(--muted);font-size:var(--text-xs)">${esc(t.note)}</div>`:''}</td><td>${esc(cadence(t.recurring))}</td><td>${t.board==='heads'?'Руководство · '+esc(streamName(t.stream)):esc(dept[t.dept]?.name||'—')}</td><td>${t.owner?esc(t.owner):'<span class="nodata">не указан</span>'}</td><td class="num">${t.due?`<span class="tag ${risk(t)||''}">${fmt.format(dt(t.due))}</span>`:'<span class="nodata">не задан</span>'}</td></tr>`).join('')
+    }</tbody></table></div></div>`;
+  }
+  const streamName = id => (D.streams.find(s => s.id===id)||{}).name || '—';
+
+  /* ---------- обзор ---------- */
+  const open = D.tasks.filter(t => t.status !== 'done');
+  const overdue = open.filter(isOver);
+  const soon = open.filter(t => risk(t) === 'soon');
+  const noOwner = open.filter(t => !t.owner);
+  const nextMs = D.milestones.find(m => days(m.end) >= 0);
+  const upcomingEv = D.events.filter(e => e.status!=='held' && (e.date ? days(e.date) >= 0 : true));
+  $('kpis').innerHTML = [
+    {l:'Открытые задачи', v:open.length, s:`${open.filter(t=>t.kind==='project').length} проектов · ${open.filter(t=>t.kind==='ops').length} опер. · ${open.filter(t=>t.kind==='recurring').length} циклов`},
+    {l:'Сроки прошли', v:overdue.length, s:'нужен статус или новый срок', cls: overdue.length ? 'alert':''},
+    {l:'Срок ≤ 14 дней', v:soon.length, s:'ближайшие дедлайны', cls: soon.length ? 'warn':''},
+    {l:'Без ответственного', v:noOwner.length, s:'назначить на планёрке', cls: noOwner.length ? 'warn':''},
+    {l:'Мероприятия впереди', v:upcomingEv.length, s:`${upcomingEv.filter(e=>!e.date).length} без точной даты`},
+    {l:'Текущий этап', sm:true, v: nextMs ? nextMs.period : '—', s: nextMs ? 'до ' + fmtY.format(dt(nextMs.end)) : ''}
+  ].map(k => `<div class="card kpi ${k.cls||''}"><div class="l">${k.l}</div><div class="v num ${k.sm?'sm':''}">${esc(k.v)}</div><div class="s">${esc(k.s)}</div></div>`).join('');
+
+  function krVal(kr){
+    if (kr.current === null || kr.current === undefined) return '<span class="nodata">нет данных</span>' + (typeof kr.target === 'number' ? ' · цель: ' + nf.format(kr.target) + ' ' + kr.unit : '');
+    if (typeof kr.target === 'number') return nf.format(kr.current) + ' / ' + nf.format(kr.target) + ' ' + kr.unit;
+    return esc(kr.current);
+  }
+  function krPct(kr){
+    if (typeof kr.target !== 'number' || kr.current == null) return null;
+    const base = kr.baseline ?? 0;
+    return Math.max(0, Math.min(100, (kr.current - base) / (kr.target - base) * 100));
+  }
+  function krHtml(kr){ const p = krPct(kr); return `
+    <div class="kr"><div class="t">${esc(kr.title)}</div>
+      <div class="m"><span class="num">${krVal(kr)}${typeof kr.target!=='number' ? ' · цель: '+esc(kr.target) : ''}</span><span>${esc(dept[kr.dept]?.name||'')} · до ${fmt.format(dt(kr.due))}</span></div>
+      ${p!==null ? `<div class="bar" role="progressbar" aria-valuenow="${p.toFixed(0)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%"></i></div>`:''}
+      ${kr.current_note ? `<div class="m"><span>${esc(kr.current_note)} · слайд ${kr.src}</span></div>`:''}
+    </div>`; }
+  $('okrs').innerHTML = D.objectives.map(o => `<div class="card obj"><h3><span class="id">${o.id}</span>${esc(o.title)}</h3>${o.krs.map(krHtml).join('')}</div>`).join('');
+
+  let nowSet = false;
+  $('tl').innerHTML = D.milestones.map(m => {
+    const d = days(m.end); let cls = '', tag = '';
+    if (d < 0) { cls = 'past'; tag = '<span class="tag unc">итоги не внесены</span>'; }
+    else if (!nowSet) { cls = 'now'; nowSet = true; tag = '<span class="tag dept">сейчас</span>'; }
+    return `<div class="ms ${cls}"><div class="p"><span class="d"></span>${esc(m.period)}</div><div class="x">${esc(m.title)}</div>${tag?'<div style="margin-top:8px">'+tag+'</div>':''}</div>`;
+  }).join('');
+
+  const att = overdue.sort((a,b)=>a.due.localeCompare(b.due)).slice(0,6);
+  $('attention').innerHTML = att.length ? att.map(t => `<li><span>${esc(t.title)}<br><span class="tag">${t.board==='heads'?'Руководство':esc(dept[t.dept]?.name||'')}</span></span><span class="r"><span class="tag over num">${fmt.format(dt(t.due))}</span></span></li>`).join('')
+    : '<li class="empty" style="justify-content:center">Просрочек нет</li>';
+  function evWhen(e){ return e.date ? fmt.format(dt(e.date)) : (e.month ? fmtMo.format(dt(e.month+'-01')) + ', дата не задана' : 'дата не задана'); }
+  $('nextEvents').innerHTML = upcomingEv.slice().sort(evSort).slice(0,5).map(e => `<li><span>${esc(e.title)}<br><span class="tag ev">${EVK[e.kind]||'Мероприятие'}</span></span><span class="r num" style="color:var(--muted);font-size:var(--text-xs);text-align:right">${esc(evWhen(e))}</span></li>`).join('') || '<li class="empty">Нет</li>';
+  function evSort(a,b){ const k = e => e.date || (e.month ? e.month+'-28' : '9999'); return k(a).localeCompare(k(b)); }
+
+  /* ---------- канбан направлений ---------- */
+  let curDept = 'all', curKind = 'all';
+  function renderFilters(){
+    const pool = deptTasks.filter(t => curKind==='all' || t.kind===curKind);
+    const counts = {}; pool.forEach(t => counts[t.dept] = (counts[t.dept]||0)+1);
+    const chips = [['all','Все',pool.length], ...D.departments.filter(d=>d.id!=='lead' || counts.lead).map(d => [d.id, d.name, counts[d.id]||0])];
+    $('filters').innerHTML = chips.map(([id,n,c]) => `<button class="chip ${id===curDept?'on':''}" data-d="${id}" aria-pressed="${id===curDept}">${esc(n)}<span class="c num">${c}</span></button>`).join('');
+    seg($('kindSeg'), curKind, KINDS, countKinds(deptTasks), k => { curKind = k; renderFilters(); renderBoard(); });
+  }
+  function renderBoard(){
+    const onlyRisk = $('onlyRisk').checked;
+    const list = deptTasks.filter(t => (curDept==='all' || t.dept===curDept) && (curKind==='all' || t.kind===curKind) && (!onlyRisk || risk(t)))
+      .sort((a,b) => (a.due||'9999').localeCompare(b.due||'9999'));
+    const el = $('deptBoard');
+    if (curKind === 'recurring') { el.className = ''; el.innerHTML = cycleTable(list); return; }
+    if (curDept === 'all') {
+      const rows = D.departments.filter(d => list.some(t => t.dept === d.id)).map(d => ({name:d.name, sub:d.lead||'лид не указан', match:t=>t.dept===d.id}));
+      el.className = 'lanes';
+      el.innerHTML = rows.length ? swim(rows, list) : '<div class="card"><div class="empty">Нет задач под фильтр</div></div>';
+      if (!rows.length) el.className = '';
+      return;
+    }
+    el.className = 'kanban';
+    el.innerHTML = COLS.map(([k,n]) => {
+      const items = list.filter(t => t.status === k);
+      return `<div class="col"><h4>${n}<span class="num">${items.length}</span></h4>${items.map(card).join('') || '<div class="empty">Пусто</div>'}</div>`;
+    }).join('');
+  }
+  $('filters').addEventListener('click', e => { const b = e.target.closest('.chip'); if(!b) return; curDept = b.dataset.d; renderFilters(); renderBoard(); });
+  $('onlyRisk').addEventListener('change', renderBoard);
+  renderFilters(); renderBoard();
+
+  /* ---------- доска руководства ---------- */
+  let curKindH = 'all';
+  $('streamCnt').innerHTML = D.streams.map(s => {
+    const ts = headsTasks.filter(t => t.stream===s.id && t.status!=='done');
+    const ov = ts.filter(isOver).length;
+    return `<div class="card"><div class="l">${esc(s.name)}</div><div class="v num">${ts.length}</div><div class="s">${ov?`<span style="color:var(--error)">просрочено ${ov}</span>`:'открытых задач'}</div></div>`;
+  }).join('');
+  function renderHeads(){
+    seg($('kindSegH'), curKindH, KINDS, countKinds(headsTasks), k => { curKindH = k; renderHeads(); });
+    const list = headsTasks.filter(t => curKindH==='all' || t.kind===curKindH).sort((a,b) => (a.due||'9999').localeCompare(b.due||'9999'));
+    const el = $('headsBoard');
+    if (curKindH === 'recurring') { el.className=''; el.innerHTML = cycleTable(list); return; }
+    el.className = 'lanes st';
+    el.innerHTML = swim(D.streams.map(s => ({name:s.name, hint:s.hint, match:t=>t.stream===s.id})), list, 'st');
+  }
+  renderHeads();
+
+  /* ---------- мероприятия ---------- */
+  const marks = (D.event_reminders || [30,14,7,3,1]);
+  $('evMarks').textContent = marks.join(', ');
+  const prepOf = id => D.tasks.filter(t => t.event_id === id);
+  $('evHint').textContent = D.open_events_target ? `Цель: ${D.open_events_target.count} открытых мероприятий · слайд ${D.open_events_target.src}` : '';
+  function evCard(e){
+    const prep = prepOf(e.id), done = prep.filter(t=>t.status==='done').length, late = prep.filter(isOver).length;
+    const p = prep.length ? done/prep.length*100 : 0;
+    const left = e.date ? days(e.date) : null;
+    const st = e.status==='held' && /не внесены/.test(e.note||'') ? '<span class="tag unc">итоги не внесены</span>' : `<span class="tag">${EVST[e.status]||e.status}</span>`;
+    return `<div class="card evc">
+      <div class="dt num">${e.date ? fmt.format(dt(e.date)) : (e.month ? fmtMo.format(dt(e.month+'-01')) : '—')}<small>${e.date ? (left>=0 ? 'через '+left+' дн.' : 'прошло') : 'дата не задана'}</small></div>
+      <div><div class="tt">${esc(e.title)}</div><div class="meta" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px"><span class="tag ev">${EVK[e.kind]||'Мероприятие'}</span>${st}${e.kind!=='zk'?`<span class="tag dept">${esc(dept[e.dept]?.name||'')}</span>`:''}${e.src?`<span class="tag">слайд ${e.src}</span>`:''}</div>
+        ${e.place?`<div class="nt">${esc(e.place)}</div>`:''}${e.note?`<div class="nt">${esc(e.note)}</div>`:''}</div>
+      <div class="rdw"><div class="rd">${prep.length ? `Подготовка: ${done} из ${prep.length}${late?` · <span style="color:var(--error)">просрочено ${late}</span>`:''}` : (e.date || e.status==='held' ? 'Связанных задач нет' : 'Задачи подготовки появятся, когда будет дата')}</div>
+        ${prep.length?`<div class="bar"><i style="width:${p}%"></i></div>`:''}</div>
+    </div>`;
+  }
+  const evs = D.events.slice().sort(evSort);
+  $('evList').innerHTML = evs.map(evCard).join('') + (D.open_events_target ? `<div class="notice" style="margin:0"><div><b>8 открытых мероприятий.</b> ${esc(D.open_events_target.note)}. Добавить: <span class="cmd">/event add Название 20.12 open</span>, или бот запишет из чата.</div></div>` : '');
+  $('tpls').innerHTML = Object.entries(D.event_templates||{}).map(([k,steps]) => `<div><h4>${EVK[k]||k}</h4><ol>${steps.map(s => `<li><span class="num">${s.offset>0?'+':''}${s.offset} дн.</span> · ${esc(s.title)} · ${esc(dept[s.dept]?.name||s.dept)}</li>`).join('')}</ol></div>`).join('');
+
+  function stepName(t){ const e = evById[t.event_id]; let x = t.title; if (e && x.startsWith(e.title+': ')) x = x.slice(e.title.length+2); return x.charAt(0).toUpperCase()+x.slice(1); }
+  let calM = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
+  function renderCal(){
+    const y = calM.getFullYear(), m = calM.getMonth();
+    $('calTitle').textContent = fmtM.format(calM).replace(' г.','');
+    const mk = y+'-'+String(m+1).padStart(2,'0');
+    const vague = D.events.filter(e => !e.date && e.month === mk);
+    $('calNote').textContent = vague.length ? 'В этом месяце без точной даты: ' + vague.map(e=>e.title).join(', ') : '';
+    const first = (new Date(y,m,1).getDay()+6)%7, n = new Date(y,m+1,0).getDate();
+    let h = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="dh">${d}</div>`).join('');
+    const cells = Math.ceil((first+n)/7)*7;
+    for (let i=0;i<cells;i++){
+      const dd = new Date(y,m,i-first+1), iso = dd.getFullYear()+'-'+String(dd.getMonth()+1).padStart(2,'0')+'-'+String(dd.getDate()).padStart(2,'0');
+      const ev = D.events.filter(e => e.date === iso), pr = D.tasks.filter(t => t.event_id && t.due === iso && evById[t.event_id]?.date);
+      h += `<div class="dc ${dd.getMonth()!==m?'out':''} ${iso===ISO_TODAY?'today':''}"><span class="n num">${dd.getDate()}</span>${ev.map(e=>`<span class="e">${esc(e.title)}</span>`).join('')}${pr.slice(0,3).map(t=>`<span class="p ${isOver(t)?'over':''}" title="${esc(t.title)}">${esc(stepName(t))}</span>`).join('')}${pr.length>3?`<span class="p">ещё ${pr.length-3}</span>`:''}</div>`;
+    }
+    $('cal').innerHTML = h;
+  }
+  $('calPrev').onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth()-1, 1); renderCal(); };
+  $('calNext').onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth()+1, 1); renderCal(); };
+  renderCal();
+
+  /* ---------- департаменты ---------- */
+  const arts = D.artifacts || [];
+  $('dgrid').innerHTML = D.departments.map(d => {
+    const ts = D.tasks.filter(t => t.dept===d.id && t.status!=='done'), ov = ts.filter(isOver).length, a = arts.filter(x=>x.dept===d.id).length;
+    return `<button class="card dcard" data-d="${d.id}"><div class="nm">${esc(d.name)}</div><div class="ld">${d.lead?esc(d.lead):'лид не указан'}</div>
+      <div class="st"><span class="tag num">${ts.length} задач</span>${ov?`<span class="tag over num">просрочено ${ov}</span>`:''}<span class="tag num">${a} артефактов</span></div></button>`;
+  }).join('');
+  $('dgrid').addEventListener('click', e => { const b = e.target.closest('.dcard'); if (b) location.hash = 'dept/' + b.dataset.d; });
+
+  function taskList(list, empty){
+    return list.length ? `<ul class="list tl3">${list.map(t => `<li><span>${esc(t.title)}</span><span class="r">${t.due?`<span class="tag ${risk(t)||''} num">${fmt.format(dt(t.due))}</span>`:''}<span class="tag">${COLS.find(c=>c[0]===t.status)[1]}</span>${t.confirmed?'':'<span class="tag unc">нужен статус</span>'}</span></li>`).join('')}</ul>` : `<div class="empty">${empty}</div>`;
+  }
+  function renderDept(id){
+    const d = dept[id]; if (!d) return;
+    const ts = D.tasks.filter(t => t.dept===id && t.status!=='done').sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
+    const krs = D.objectives.flatMap(o => o.krs).filter(k => k.dept===id);
+    const evIds = new Set(ts.filter(t=>t.event_id).map(t=>t.event_id)); D.events.filter(e=>e.dept===id).forEach(e=>evIds.add(e.id));
+    const dEv = D.events.filter(e => evIds.has(e.id)).sort(evSort);
+    const a = arts.filter(x => x.dept===id);
+    const rep = (D.lead_reports||[]).filter(r => r.dept===id && r.approved!==false).sort((x,y)=>y.month.localeCompare(x.month))[0];
+    $('deptPage').innerHTML = `
+      <button class="back" id="backBtn">← Все департаменты</button>
+      <div class="dhead"><div><h2>${esc(d.name)}</h2><p>${d.lead?'Лид: '+esc(d.lead):'Лид не указан'}${d.note?' · '+esc(d.note):''}</p></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag num">${ts.length} открытых</span><span class="tag over num">${ts.filter(isOver).length} просрочено</span><span class="tag soon num">${ts.filter(t=>risk(t)==='soon').length} в ближайшие 14 дней</span></div></div>
+      ${krs.length?`<div class="card obj"><h3>Ключевые результаты направления</h3>${krs.map(krHtml).join('')}</div>`:''}
+      <div class="grid3 mt">
+        <div class="card pad"><h3>Стратегические проекты</h3>${taskList(ts.filter(t=>t.kind==='project'),'Нет')}</div>
+        <div class="card pad"><h3>Операционные задачи</h3>${taskList(ts.filter(t=>t.kind==='ops'),'Появятся из чатов направления')}</div>
+        <div class="card pad"><h3>Регулярные циклы</h3>${taskList(ts.filter(t=>t.kind==='recurring'),'Нет циклов')}</div>
+      </div>
+      <div class="grid2 mt">
+        <div class="card pad"><h3>Мероприятия</h3>${dEv.length?`<ul class="list tl3">${dEv.map(e=>`<li><span>${esc(e.title)}</span><span class="r"><span class="tag ev">${esc(evWhen(e))}</span></span></li>`).join('')}</ul>`:'<div class="empty">Нет связанных мероприятий</div>'}</div>
+        <div class="card pad"><h3>Итог последнего месяца</h3>${rep?`<p style="margin:0">${esc(rep.summary)}</p><div class="legend">${esc(rep.month)} · в срок ${rep.on_time_pct??'—'}% · закрыто ${rep.done}</div>`:`<div class="empty">${id==='lead'?'Для руководства отчёт не готовится':'Первый отчёт '+fmtY.format(dt(D.first_report))}</div>`}</div>
+      </div>
+      <div class="card mt">
+        <div class="pad" style="padding-bottom:0"><h3>Артефакты направления</h3></div>
+        ${a.length?`<div class="tscroll"><table class="tbl art"><thead><tr><th>Название</th><th>Тип</th><th>Кто добавил</th><th>Когда</th></tr></thead><tbody>${a.map(x=>`<tr><td><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>${x.auto?' <span class="tag rev">из чата</span>':''}</td><td>${esc(x.kind)}</td><td>${esc(x.added_by||'—')}</td><td class="num">${x.added_at?fmt.format(new Date(x.added_at)):'—'}</td></tr>`).join('')}</tbody></table></div>`
+          :`<div class="empty" style="text-align:left;padding:var(--space-3) var(--space-5) var(--space-5)">Пока пусто. Ссылки на Google-таблицы, документы, папки, Notion, Figma и Miro из чата направления бот добавит сам. Вручную: <span class="cmd">/artifact ссылка Название ${esc(id)}</span></div>`}
+      </div>`;
+    $('backBtn').onclick = () => { location.hash = 'depts'; };
+  }
+
+  /* ---------- ритм ---------- */
+  const up = (D.meetings||[]).filter(m => new Date(m.start) >= TODAY).sort((a,b)=>a.start.localeCompare(b.start)).slice(0,8);
+  $('meetings').innerHTML = up.length ? up.map(m => `<li><span>${esc(m.title)}<br><span class="tag">${esc(m.chat||'')}</span></span><span class="num">${new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(m.start))}</span></li>`).join('')
+    : '<li class="empty" style="justify-content:center">Встречи появятся, когда бот подключится к календарю</li>';
+  const cyc = D.tasks.filter(t => t.kind==='recurring' && t.status!=='done');
+  $('recurring').innerHTML = cyc.map(t => `<li><span>${esc(t.title)}<br><span class="tag">${t.board==='heads'?'Руководство':esc(dept[t.dept]?.name||'')}</span></span><span class="r"><span class="tag k-recurring">${esc(cadence(t.recurring))}</span></span></li>`).join('') || '<li class="empty">Нет</li>';
+  $('decisions').innerHTML = (D.decisions||[]).length ? D.decisions.slice(0,30).map(x => `<tr><td class="num">${fmt.format(new Date(x.date))}</td><td>${esc(x.chat)}</td><td>${esc(x.text)}</td><td>${esc(x.owner||'—')}</td><td class="num">${x.due?fmt.format(dt(x.due)):'—'}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="empty">Пока пусто. Сюда попадут поручения и решения из чатов и планёрок</td></tr>';
+  const reps = (D.lead_reports||[]).filter(r => r.approved !== false);
+  const lastMonth = reps.length ? reps.map(r=>r.month).sort().pop() : null;
+  $('leadtbl').innerHTML = D.departments.filter(d=>d.id!=='lead').map(d => {
+    const r = reps.find(x => x.dept===d.id && x.month===lastMonth);
+    const nd = '<span class="nodata">—</span>';
+    return `<tr><td>${esc(d.name)}</td><td>${d.lead?esc(d.lead):'<span class="nodata">не указан</span>'}</td>
+      <td class="num">${r&&r.on_time_pct!=null?r.on_time_pct+'%':nd}</td><td class="num">${r?r.overdue:nd}</td><td class="num">${r?r.done:nd}</td><td>${r?esc(r.kr_progress):nd}</td><td>${r?esc(r.summary):'<span class="nodata">первый отчёт '+fmtY.format(dt(D.first_report))+'</span>'}</td></tr>`;
+  }).join('');
+
+  /* ---------- маршрутизация ---------- */
+  function route(){
+    let h = location.hash.replace('#','') || 'overview';
+    let v = h.startsWith('dept/') ? 'depts' : h;
+    if (!$('v-'+v)) { v = 'overview'; h = 'overview'; }
+    document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-'+v));
+    document.querySelectorAll('#tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
+    const isDept = h.startsWith('dept/');
+    $('deptList').hidden = isDept; $('deptPage').hidden = !isDept;
+    if (isDept) renderDept(h.slice(5));
+    window.scrollTo(0,0);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>
