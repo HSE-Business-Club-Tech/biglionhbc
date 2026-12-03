@@ -25,6 +25,12 @@
 - Модель: Yandex AI Studio (base_url https://ai.api.cloud.yandex.net/v1, project = folder_id, model gpt://<folder_id>/aliceai-llm).
   Данные остаются в РФ; OpenAI не работает с российских IP.
 - Сервер: VPS на Ubuntu + Docker (Timeweb Cloud или Yandex Cloud VM).
+- Приглашения на встречи (2026-12-03): у бота есть справочник людей с email. Встреча из чата создаётся
+  с конкретными участниками (уже извлекаются LLM как @username), приглашение уходит ТОЛЬКО им —
+  письмом с .ics (METHOD:REQUEST) через SMTP клубной почты; принявшие видят событие в своём
+  Google/Apple/Яндекс-календаре. Никакой массовой рассылки всем. Сервисный аккаунт Google без
+  Workspace приглашать участников не может, поэтому приглашения — через почту, а не Calendar API.
+  Опция на будущее: Yandex Calendar через CalDAV вместо Google (события в Яндексе; участникам — те же .ics-письма).
 
 ## Состояние (обновлять в конце каждого этапа)
 - [x] Код бота и дашборд написаны, смоук-тест пройден.
@@ -35,7 +41,14 @@
       Внимание: у организации включены OAuth App restrictions, GitHub MCP писать не может — пушить через локальный git.
 - [ ] Режим `mode: followups | full` и команда /followup (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [ ] Расшифровка голосовых через Yandex SpeechKit (сейчас stt_model рассчитан на OpenAI whisper).
-- [ ] Ключи: BotFather-токен, Yandex API-ключ + folder_id, служебный аккаунт Google + ID календаря, user_id админов, список лидов.
+- [ ] Режим `mode: followups | full` и команда /followup (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
+- [ ] Расшифровка голосовых через Yandex SpeechKit (сейчас stt_model рассчитан на OpenAI whisper).
+- [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
+      через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
+- [ ] Ключи: Yandex API-ключ + folder_id, сервисный аккаунт Google + ID календаря, список лидов.
+- [ ] Справочник людей: поле email в people (миграция), команда /email @user addr для админов/руководства.
+- [ ] Приглашения участникам встреч по email: SMTP клубной почты (Яндекс 360 или Gmail app password),
+      .ics METHOD:REQUEST, только участникам; настройки в config.yaml (smtp host/user/password/from).
 - [ ] Аренда VPS, сборка и запуск контейнера по README (есть Dockerfile), /bind во всех чатах.
 - [ ] Хостинг дашборда вне Perplexity: отдавать dashboard/ с самого сервера под паролем (рекомендуется) или через закрытый хостинг.
 - [ ] Уточнить у клуба: статусы просроченных задач, даты мероприятий, шаблоны подготовки, распределение по стримам.
