@@ -52,7 +52,7 @@
       biglion-smtp-v2 и biglion-caldav созданы; SMTP и CalDAV внесены в локальный config.yaml (в git не попадают).
       Логин для SMTP/CalDAV: hsebusinessclubglobal@hsebusinessclub.ru; From для писем: hello@hsebusinessclub.ru.
       SMTP-авторизация и CalDAV PROPFIND проверены успешно (HTTP 207), письма при проверке не отправлялись.
-      Создан календарь «Бизнес-клуб ВШЭ · Мероприятия», его название указано в caldav.calendar.
+      Создан календарь «Бизнес-клуб ВШЭ · Большой Лев», его название указано в caldav.calendar.
 - [ ] Ключи: Yandex AI Studio API-ключ + folder_id, список лидов.
 - [ ] Перевести bot/gcal.py на Яндекс CalDAV (caldav.yandex.ru): создание встреч, чтение ближайших,
       выбор календаря по caldav.calendar; добавить настройки SMTP/CalDAV на страницу /setup.
