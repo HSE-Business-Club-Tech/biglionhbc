@@ -34,7 +34,7 @@
 - Стек календаря и почты (2026-12-08): Google отклонён — Google Cloud требует 2FA на клубном аккаунте,
   включить её нет возможности; Gmail SMTP без 2FA тоже недоступен. Решено: **Яндекс Календарь через CalDAV**
   (переписать bot/gcal.py, библиотека caldav, https://caldav.yandex.ru, пароль приложения) и
-  **клубная почта hello@hsebusinessclub.ru** для .ics-приглашений (smtp.yandex.ru:465 SSL, пароль приложения).
+  **клубная почта hsebusinessclubglobal@hsebusinessclub.ru** для .ics-приглашений (smtp.yandex.ru:465 SSL, пароль приложения).
   Созданный Google Календарь не используется; его ID в локальном config.yaml можно игнорировать.
 
 ## Состояние (обновлять в конце каждого этапа)
@@ -50,14 +50,14 @@
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
 - [x] Доступы клубного Яндекс-аккаунта (2026-12-08): IMAP включён и настройки сохранены, пароли приложений
       biglion-smtp-v2 и biglion-caldav созданы; SMTP и CalDAV внесены в локальный config.yaml (в git не попадают).
-      Логин для SMTP/CalDAV: hsebusinessclubglobal@hsebusinessclub.ru; From для писем: hello@hsebusinessclub.ru.
+      Логин для SMTP/CalDAV: hsebusinessclubglobal@hsebusinessclub.ru; From для писем: hsebusinessclubglobal@hsebusinessclub.ru.
       SMTP-авторизация и CalDAV PROPFIND проверены успешно (HTTP 207), письма при проверке не отправлялись.
       Создан календарь «Бизнес-клуб ВШЭ · Большой Лев», его название указано в caldav.calendar.
 - [ ] Ключи: Yandex AI Studio API-ключ + folder_id, список лидов.
 - [ ] Перевести bot/gcal.py на Яндекс CalDAV (caldav.yandex.ru): создание встреч, чтение ближайших,
       выбор календаря по caldav.calendar; добавить настройки SMTP/CalDAV на страницу /setup.
 - [ ] Справочник людей: поле email в people (миграция), команда /email @user addr для админов/руководства.
-- [ ] Приглашения участникам встреч по email: SMTP **hello@hsebusinessclub.ru**
+- [ ] Приглашения участникам встреч по email: SMTP **hsebusinessclubglobal@hsebusinessclub.ru**
       (выбрано 2026-12-08; smtp.yandex.ru:465 SSL, логин = полный адрес, пароль приложения Яндекса),
       .ics METHOD:REQUEST, только участникам; настройки в config.yaml (smtp host/user/password/from).
 - [ ] Аренда VPS, сборка и запуск контейнера по README (есть Dockerfile), /bind во всех чатах.
