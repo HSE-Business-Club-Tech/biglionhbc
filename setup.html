@@ -71,11 +71,10 @@ footer{color:var(--muted);font-size:12px;padding-bottom:24px}
   </div>
 
   <div class="card">
-    <h2>3 · Google Календарь <span style="font-weight:400;color:var(--muted);font-size:13px">— можно позже</span></h2>
-    <p class="sub">Нужен только для автоматического создания встреч.</p>
-    <label for="calendar_id">ID клубного календаря</label>
-    <input class="mono" id="calendar_id" placeholder="xxxx@group.calendar.google.com" autocomplete="off">
-    <div class="hint">Настройки календаря → «Идентификатор календаря». Календарь нужно расшарить на e-mail сервисного аккаунта с правом «Вносить изменения в мероприятия». JSON-ключ аккаунта положить в <code>secrets/google-sa.json</code> в папке проекта.</div>
+    <h2>3 · Яндекс Календарь <span style="font-weight:400;color:var(--success);font-size:13px">— доступы настроены</span></h2>
+    <p class="sub">Календарь: <b>Бизнес-клуб ВШЭ · Большой Лев</b></p>
+    <div class="note">Аккаунт календаря и отправитель приглашений: <b>hsebusinessclubglobal@hsebusinessclub.ru</b>.<br>Подключения CalDAV и SMTP проверены. Пароли приложений хранятся только в локальном <code>config.yaml</code> и здесь не отображаются.</div>
+    <div class="hint">Автоматическое создание встреч через Яндекс CalDAV будет включено на этапе доработки функционала.</div>
   </div>
 
   <div class="card">
@@ -92,7 +91,7 @@ footer{color:var(--muted);font-size:12px;padding-bottom:24px}
   <footer>Локальная страница настройки проекта «Большой Лев» (biglionhbc). Ничего не отправляется в интернет — только запись в локальный файл.</footer>
 </main>
 <script>
-const ids = ['telegram_token','admins','llm_api_key','llm_project','calendar_id','dashboard_url'];
+const ids = ['telegram_token','admins','llm_api_key','llm_project','dashboard_url'];
 const status = document.getElementById('status');
 fetch('/api/config').then(r=>r.json()).then(cfg=>{ for (const id of ids) if (cfg[id]) document.getElementById(id).value = cfg[id]; }).catch(()=>{});
 document.getElementById('f').addEventListener('submit', async e => {

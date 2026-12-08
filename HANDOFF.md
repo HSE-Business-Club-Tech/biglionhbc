@@ -53,6 +53,8 @@
       Логин для SMTP/CalDAV: hsebusinessclubglobal@hsebusinessclub.ru; From для писем: hsebusinessclubglobal@hsebusinessclub.ru.
       SMTP-авторизация и CalDAV PROPFIND проверены успешно (HTTP 207), письма при проверке не отправлялись.
       Создан календарь «Бизнес-клуб ВШЭ · Большой Лев», его название указано в caldav.calendar.
+- [x] Блок 3 на странице /setup обновлён: Google Calendar ID убран, отображаются Яндекс Календарь
+      и единый аккаунт hsebusinessclubglobal@hsebusinessclub.ru; пароли на страницу не выводятся.
 - [ ] Ключи: Yandex AI Studio API-ключ + folder_id, список лидов.
 - [ ] Перевести bot/gcal.py на Яндекс CalDAV (caldav.yandex.ru): создание встреч, чтение ближайших,
       выбор календаря по caldav.calendar; добавить настройки SMTP/CalDAV на страницу /setup.
