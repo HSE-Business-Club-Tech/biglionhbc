@@ -48,9 +48,14 @@
 - [ ] Расшифровка голосовых через Yandex SpeechKit (сейчас stt_model рассчитан на OpenAI whisper).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
-- [ ] Ключи: Yandex API-ключ + folder_id, пароли приложения для hello@hsebusinessclub.ru (почта + CalDAV), список лидов.
-- [ ] Перевести bot/gcal.py на Яндекс CalDAV (caldav.yandex.ru): создание встреч, чтение ближайших;
-      настройки caldav url/user/password в config.yaml и на странице /setup.
+- [x] Доступы клубного Яндекс-аккаунта (2026-12-08): IMAP включён и настройки сохранены, пароли приложений
+      biglion-smtp-v2 и biglion-caldav созданы; SMTP и CalDAV внесены в локальный config.yaml (в git не попадают).
+      Логин для SMTP/CalDAV: hsebusinessclubglobal@hsebusinessclub.ru; From для писем: hello@hsebusinessclub.ru.
+      SMTP-авторизация и CalDAV PROPFIND проверены успешно (HTTP 207), письма при проверке не отправлялись.
+      Создан календарь «Бизнес-клуб ВШЭ · Мероприятия», его название указано в caldav.calendar.
+- [ ] Ключи: Yandex AI Studio API-ключ + folder_id, список лидов.
+- [ ] Перевести bot/gcal.py на Яндекс CalDAV (caldav.yandex.ru): создание встреч, чтение ближайших,
+      выбор календаря по caldav.calendar; добавить настройки SMTP/CalDAV на страницу /setup.
 - [ ] Справочник людей: поле email в people (миграция), команда /email @user addr для админов/руководства.
 - [ ] Приглашения участникам встреч по email: SMTP **hello@hsebusinessclub.ru**
       (выбрано 2026-12-08; smtp.yandex.ru:465 SSL, логин = полный адрес, пароль приложения Яндекса),
