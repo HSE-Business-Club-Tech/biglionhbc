@@ -897,6 +897,8 @@ async def monthly_reports(ctx: ContextTypes.DEFAULT_TYPE, month=None):
 # ---------- запуск ----------
 def main():
     logging.basicConfig(level=logging.INFO)
+    # URL Telegram API содержит токен: не писать HTTP-запросы в логи.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     app = Application.builder().token(CFG["telegram_token"]).build()
     cmds = {"help": cmd_help, "start": cmd_help, "planerka": cmd_planerka, "newtask": cmd_newtask, "bind": cmd_bind,
             "role": cmd_role, "tasks": cmd_tasks, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
