@@ -1,0 +1,12 @@
+.git
+.gitignore
+.venv
+__pycache__/
+*.py[cod]
+node_modules/
+config.yaml
+secrets/
+data/
+dashboard/data.js
+*.log
+.DS_Store

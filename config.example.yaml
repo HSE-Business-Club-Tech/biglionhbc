@@ -15,8 +15,23 @@ llm:                                      # любой OpenAI-совместим
 
 google_calendar:
   service_account_file: secrets/google-sa.json
-  calendar_id: "xxxx@group.calendar.google.com"   # клубный календарь, расшарен на e-mail сервисного аккаунта
+  calendar_id: ""                                # старый вариант; сейчас не используется
   default_duration_min: 60
+
+# Доступы для следующего функционального этапа — перевода встреч на Яндекс.
+# Текущий bot/gcal.py их ещё не использует; секреты хранить только в config.yaml.
+caldav:
+  url: https://caldav.yandex.ru
+  user: "hsebusinessclubglobal@hsebusinessclub.ru"
+  password: "пароль_приложения_CalDAV"
+  calendar: "Бизнес-клуб ВШЭ · Большой Лев"
+
+smtp:
+  host: smtp.yandex.ru
+  port: 465
+  user: "hsebusinessclubglobal@hsebusinessclub.ru"
+  password: "пароль_приложения_SMTP"
+  from: "hsebusinessclubglobal@hsebusinessclub.ru"
 
 min_confidence: 0.6                       # ниже — бот игнорирует
 review_confidence: 0.8                    # ниже — бот записывает задачу с пометкой «проверить»

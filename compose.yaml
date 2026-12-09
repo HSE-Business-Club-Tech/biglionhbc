@@ -1,0 +1,37 @@
+name: biglionhbc
+
+services:
+  bot:
+    build:
+      context: .
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data
+      - ./dashboard:/app/dashboard
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  dashboard:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - bot
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Только через SSH-туннель; не открывать без HTTPS и пароля.
+      - 127.0.0.1:8080:80
+    volumes:
+      - ./dashboard:/usr/share/nginx/html:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

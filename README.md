@@ -22,21 +22,63 @@
 ## Запуск
 
 1. Создайте бота в @BotFather. В `/setprivacy` выберите Disable, иначе бот не видит обычные сообщения в группах. Либо дайте боту права администратора.
-2. `cp config.example.yaml config.yaml` и заполните поля.
-3. Google Календарь:
-   - создайте сервисный аккаунт в Google Cloud и включите Calendar API;
-   - положите ключ в `secrets/google-sa.json`;
-   - в настройках клубного календаря дайте e-mail сервисного аккаунта право «Вносить изменения в мероприятия».
-4. `pip install -r requirements.txt && python -m bot.main`. Есть Dockerfile: подойдёт любой VPS с 512 МБ RAM.
-5. Добавьте бота в чаты и привяжите каждый (команды отправляет администратор из `admins`):
+2. `cp config.example.yaml config.yaml` и заполните Telegram, `admins` и `llm`. Реальный файл и ключи не коммитьте.
+3. Для локального запуска без Docker: `pip install -r requirements.txt && python -m bot.main`.
+4. Добавьте бота в чаты и привяжите каждый (команды отправляет администратор из `admins`):
    - чат главных руководителей: `/bind heads`
    - общий чат тим-лидов: `/bind leads`
    - чат лида с командой: `/bind team event`
    - чат лида с руководством: `/bind dept_heads event`
    - фокус-группа: `/bind focus forum`
-6. Роли: `/role @username lead event`, `/role @username head`. Человек должен хотя бы раз написать в любом рабочем чате.
+5. Роли: `/role @username lead event`, `/role @username head`. Человек должен хотя бы раз написать в любом рабочем чате.
 
 Коды департаментов: `lead, event, sp, mkt, brand, prod, it, admin, hr, zk`. Список меняется в `bot/seed.json`.
+
+**Статус календаря:** выбран Яндекс CalDAV, приглашения — через клубную Яндекс Почту по SMTP. Доступы проверены,
+но перевод `bot/gcal.py` и отправка `.ics` из кода бота ещё не реализованы. Текущая Docker-версия запускает
+остальные функции без автоматического создания встреч; Google-сервисный аккаунт настраивать не нужно.
+
+## VPS с Docker Compose
+
+Рекомендуемый минимум: Ubuntu 24.04 LTS, 1 vCPU, 1 ГБ RAM и 10 ГБ диска. Нужны Docker Engine и Docker Compose v2.
+Команды ниже выполняются на VPS после установки Docker и входа в аккаунт с доступом к GitHub:
+
+```bash
+git clone https://github.com/HSE-Business-Club-Tech/biglionhbc.git
+cd biglionhbc
+cp config.example.yaml config.yaml
+nano config.yaml
+mkdir -p data
+docker compose build
+docker compose up -d
+docker compose ps
+docker compose logs --tail=100 bot
+```
+
+`config.yaml` монтируется в контейнер только для чтения. База `data/` и обновляемый `dashboard/data.js`
+хранятся на диске VPS и переживают пересборку. `.dockerignore` исключает конфигурацию, секреты, базу и `.venv`
+из Docker-образа. Страница `/setup` предназначена только для локальной настройки и на VPS не публикуется.
+
+Дашборд доступен только на loopback-интерфейсе сервера. Для безопасного просмотр запустите туннель на своём компьютере:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 USER@VPS_IP
+```
+
+Затем откройте `http://localhost:8080`. Не публикуйте порт `8080` в интернет без HTTPS и пароля.
+
+Обновление после изменений в репозитории:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Остановка: `docker compose down` — данные на диске сохраняются. Резервная копия SQLite средствами самой SQLite:
+
+```bash
+docker compose exec bot python -c "import sqlite3; src=sqlite3.connect('/app/data/club.db'); dst=sqlite3.connect('/app/data/club.backup.db'); src.backup(dst); dst.close(); src.close()"
+```
 
 ## Команды
 
