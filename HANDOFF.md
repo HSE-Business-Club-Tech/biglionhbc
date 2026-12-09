@@ -22,7 +22,7 @@
 ## Принятые решения
 - Один бот на все чаты; напоминания и аналитика только в чат руководителей (notify.heads_only).
 - Типы задач: проекты / операционные / регулярные. Канбан руководителей: стримы лиды / руководители / совет президентов / администрация вуза.
-- Модель: Yandex AI Studio (base_url https://ai.api.cloud.yandex.net/v1, project = folder_id, model gpt://<folder_id>/aliceai-llm).
+- Модель: Yandex AI Studio (base_url https://ai.api.cloud.yandex.net/v1, project = folder_id, model gpt://<folder_id>/aliceai-llm-flash).
   Данные остаются в РФ; OpenAI не работает с российских IP.
 - Сервер: VPS на Ubuntu + Docker (Timeweb Cloud или Yandex Cloud VM).
 - Приглашения на встречи (2026-12-03): у бота есть справочник людей с email. Встреча из чата создаётся
@@ -53,9 +53,18 @@
       Логин для SMTP/CalDAV: hsebusinessclubglobal@hsebusinessclub.ru; From для писем: hsebusinessclubglobal@hsebusinessclub.ru.
       SMTP-авторизация и CalDAV PROPFIND проверены успешно (HTTP 207), письма при проверке не отправлялись.
       Создан календарь «Бизнес-клуб ВШЭ · Большой Лев», его название указано в caldav.calendar.
+      2026-12-09 создано тестовое событие на 10.12.2026 19:00–19:30 мск с участником dl1.karpenko@gmail.com;
+      пользователь подтвердил получение приглашения. Тестовое событие пока не удалено.
 - [x] Блок 3 на странице /setup обновлён: Google Calendar ID убран, отображаются Яндекс Календарь
       и единый аккаунт hsebusinessclubglobal@hsebusinessclub.ru; пароли на страницу не выводятся.
-- [ ] Ключи: Yandex AI Studio API-ключ + folder_id, список лидов.
+- [x] Yandex AI Studio настроен (2026-12-09): облако cloud-gihpee, каталог default,
+      folder_id b1gipo55rmnek2tg54d5. Создан отдельный сервисный аккаунт biglionhbc-agent
+      (ajehqg14amao1s7dk8c6) только с ролью ai.languageModels.user; API-ключ biglionhbc-local
+      ограничен областью yc.ai.languageModels.execute и сохранён в локальном config.yaml.
+      Модель gpt://b1gipo55rmnek2tg54d5/aliceai-llm-flash. Прямой вызов и вызов с параметрами
+      OpenAI-совместимого клиента бота (Bearer + OpenAI-Project + JSON response_format) прошли с HTTP 200.
+      Существующий ai-studio-536e39 не изменялся.
+- [ ] Список лидов.
 - [ ] Перевести bot/gcal.py на Яндекс CalDAV (caldav.yandex.ru): создание встреч, чтение ближайших,
       выбор календаря по caldav.calendar; добавить настройки SMTP/CalDAV на страницу /setup.
 - [ ] Справочник людей: поле email в people (миграция), команда /email @user addr для админов/руководства.
