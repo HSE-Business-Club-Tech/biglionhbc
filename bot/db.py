@@ -208,6 +208,17 @@ CREATE TABLE IF NOT EXISTS activity_stats (
   updated_at TEXT,
   version INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS confirmations (
+  token TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  object_type TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  expected_version INTEGER NOT NULL,
+  initiator_id INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entity_type TEXT NOT NULL,
@@ -284,7 +295,7 @@ class DB:
         self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
         self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
         self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
-        self.c.execute("PRAGMA user_version=2")
+        self.c.execute("PRAGMA user_version=3")
         self.c.commit()
 
     @contextmanager

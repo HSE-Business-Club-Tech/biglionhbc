@@ -33,6 +33,9 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
         for d in db.q("SELECT * FROM decisions ORDER BY date DESC LIMIT 60")
     ]
     reports = [json.loads(r["payload"]) for r in db.q("SELECT * FROM lead_reports")]
+    directions = db.ops.list("direction", limit=500)
+    ideas = db.ops.list("idea", limit=500)
+    projects = db.ops.list("project", limit=500)
     objectives = json.loads(json.dumps(seed["objectives"]))
     kr_values = db.kv_get("kr_values", {})
     for o in objectives:
@@ -51,6 +54,9 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
         "event_reminders": seed.get("event_reminders", [30, 14, 7, 3, 1]),
         "artifacts": artifacts,
         "departments": depts,
+        "directions": directions,
+        "ideas": ideas,
+        "projects": projects,
         "objectives": objectives,
         "milestones": seed["milestones"],
         "tasks": tasks,

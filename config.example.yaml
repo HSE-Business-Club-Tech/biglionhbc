@@ -1,6 +1,5 @@
 # Скопируйте в config.yaml и заполните. config.yaml и ключи в git не коммитить.
 telegram_token: "123456:ABC..."          # от @BotFather
-admins: [111111111]                       # Telegram user_id тех, кто может /bind и /role (например, операционный директор)
 timezone: Europe/Moscow
 db_path: data/club.db
 
@@ -35,7 +34,7 @@ smtp:
 
 min_confidence: 0.6                       # ниже — бот игнорирует
 review_confidence: 0.8                    # ниже — бот записывает задачу с пометкой «проверить»
-auto_status_confidence: 0.85              # «сделал»/перенос от исполнителя или лида применяется сам, иначе — на разбор руководству
+auto_status_confidence: 0.85              # при уверенности ниже порога автоматическое изменение уходит на разбор
 
 notify:
   heads_only: true                        # текущий этап: напоминания, сводки и отчёты — только в чат главных руководителей

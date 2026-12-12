@@ -17,20 +17,23 @@ import logging
 import os
 import re
 import tempfile
+import uuid
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import yaml
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatType
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from . import export as exporter
 from .db import DB, now_iso
 from .gcal import Calendar
 from .llm import LLM
 from .metrics import dept_facts
+from .operations import ConflictError, ValidationError
+from .product import parse_idea_change, parse_new_text, parse_project_change, parse_task_change, project_health, slugify
 
 log = logging.getLogger("clubbot")
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,12 +49,17 @@ KIND_ALIASES = {"project": "project", "проект": "project", "ops": "ops", "
 STATUS_RU = {"backlog": "бэклог", "todo": "к работе", "doing": "в работе", "review": "на проверке", "done": "готово",
              "cancelled": "отменена"}
 EVENT_STATUS = {"idea": "идея", "planned": "в плане", "confirmed": "подтверждено", "held": "прошло", "cancelled": "отменено"}
+IDEA_STATUS_RU = {"new": "новая", "discussing": "обсуждается", "implementing": "в реализации",
+                  "implemented": "реализована", "paused": "отложена", "rejected": "отклонена"}
+PROJECT_STATUS_RU = {"planned": "запланирован", "active": "активен", "paused": "на паузе",
+                     "done": "завершён", "cancelled": "отменён"}
+HEALTH_RU = {"green": "🟢", "yellow": "🟡", "red": "🔴"}
 
 db = DB(CFG.get("db_path", str(ROOT / "data" / "club.db")))
 db.seed(SEED)
+DEPTS.update({d["code"]: d["name"] for d in db.q("SELECT code,name FROM directions WHERE state='active'")})
 llm = LLM(CFG["llm"])
 cal = Calendar(CFG.get("google_calendar", {}), CFG.get("timezone", "Europe/Moscow"))
-ADMINS = set(CFG.get("admins", []))
 MIN_CONF = CFG.get("min_confidence", 0.6)          # ниже — бот игнорирует
 REVIEW_CONF = CFG.get("review_confidence", 0.8)    # ниже — запись с пометкой «проверить»
 AUTO_CONF = CFG.get("auto_status_confidence", 0.85)
@@ -118,7 +126,9 @@ def depts_str():
 
 
 def projects_str():
-    return "; ".join(f'{t["id"]} | {t["title"]}' for t in db.q("SELECT id,title FROM tasks WHERE kind='project' AND status NOT IN ('done','cancelled')")) or "—"
+    projects = db.q("SELECT id,title FROM projects WHERE status NOT IN ('done','cancelled')")
+    legacy = db.q("SELECT id,title FROM tasks WHERE kind='project' AND status NOT IN ('done','cancelled')")
+    return "; ".join(f'{p["id"]} | {p["title"]}' for p in projects + legacy) or "—"
 
 
 def events_str():
@@ -128,16 +138,6 @@ def events_str():
 
 def tasks_str(tasks):
     return "\n".join(f'{t["id"]} | {t["title"]} | {t["owner"] or "—"} | {t["due"] or "—"} | {t["status"]}' for t in tasks)
-
-
-def is_manager(user_id):
-    p = db.one("SELECT role FROM people WHERE user_id=?", user_id)
-    return user_id in ADMINS or (p and p["role"] in ("head", "lead"))
-
-
-def is_head(user_id):
-    p = db.one("SELECT role FROM people WHERE user_id=?", user_id)
-    return user_id in ADMINS or (p and p["role"] == "head")
 
 
 def task_line(t):
@@ -302,10 +302,9 @@ async def auto_apply(chat_id, it, source, message_id=None, author_id=None):
         tk = db.one("SELECT * FROM tasks WHERE id=?", it.get("task_id"))
         if not tk:
             return ""
-        trusted = author_id is not None and (author_id == tk["owner_user_id"] or is_manager(author_id))
-        if conf >= AUTO_CONF and (trusted or source == "planerka"):
+        if conf >= AUTO_CONF:
             return apply_item(chat_id, it, source, message_id, author_id)
-        suggest(chat_id, it, "не уверен или изменение не от исполнителя/лида")
+        suggest(chat_id, it, "не уверен в автоматическом изменении")
         return "отложено на проверку"
 
     if t == "meeting":
@@ -532,19 +531,20 @@ async def cmd_newtask(update: Update, ctx):
 # ---------- команды ----------
 async def cmd_help(update: Update, ctx):
     await update.effective_message.reply_text(
-        "Задачи: /newtask, /tasks [my|heads], /done T1, /due T1 20.12, /owner T1 @ivan, /status T1 doing, "
-        "/kind T1 проект|опер|регуляр, /stream T1 лиды|рук|совет|вуз, /dept T1 mkt, /drop T1, /ok T1 (проверено)\n"
-        "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip], /event date E2 18.12, /event status E2 confirmed\n"
-        "Артефакты: /artifact ссылка название [dept], /artifacts [dept]\n"
-        "Руководство: /review, /apply S1, /reject S1, /report, /approve 2027-01, /kr KR2.4 15800\n"
-        "Настройка: /bind, /role, /dashboard")
+        "Задачи: /newtask, /task T12 перенеси на 20.12 и назначь @ivan, /tasks [my|heads|event], "
+        "/done, /due, /owner, /status, /kind, /stream, /dept, /drop, /ok\n"
+        "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
+        "Направления: /newfield Название [код], /fields\n"
+        "Встречи и мероприятия: /planerka, /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
+        "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
+        "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
+        "Отчёты и настройка: /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
+        "Все команды доступны всем участникам. Отмена требует подтверждения кнопкой.")
 
 
 async def cmd_bind(update: Update, ctx):
     """/bind heads | leads | team <dept> | dept_heads <dept> | focus <dept|название>"""
     m = update.effective_message
-    if m.from_user.id not in ADMINS:
-        return await m.reply_text("Привязывать чаты могут только администраторы бота.")
     if not ctx.args:
         return await m.reply_text("Формат: /bind heads | leads | team <dept> | dept_heads <dept> | focus <dept>\nДепартаменты: " + depts_str())
     kind = ctx.args[0]
@@ -560,8 +560,6 @@ async def cmd_bind(update: Update, ctx):
 async def cmd_role(update: Update, ctx):
     """/role @username lead <dept> | head | member <dept>"""
     m = update.effective_message
-    if m.from_user.id not in ADMINS:
-        return
     if len(ctx.args) < 2:
         return await m.reply_text("Формат: /role @username lead <dept> | head | member <dept>")
     p = person_by_handle(ctx.args[0])
@@ -571,6 +569,135 @@ async def cmd_role(update: Update, ctx):
     db.ops.update("person", p["user_id"], {"role": ctx.args[1], "dept": dept}, actor_id=m.from_user.id, source="command")
     await m.reply_text(f'{ctx.args[0]}: {ctx.args[1]} · {DEPTS.get(dept, "—")}')
     await refresh_dashboard()
+
+
+# ---------- направления, идеи и проекты ----------
+async def cmd_newfield(update: Update, ctx):
+    m = update.effective_message
+    if not ctx.args:
+        return await m.reply_text("Формат: /newfield Название направления [код]")
+    supplied_code = ctx.args[-1] if len(ctx.args) > 1 and re.fullmatch(r"[a-z][a-z0-9_-]{1,39}", ctx.args[-1]) else None
+    name = " ".join(ctx.args[:-1] if supplied_code else ctx.args).strip()
+    code = supplied_code or slugify(name)
+    if not name or not code:
+        return await m.reply_text("Нужно понятное название и код латиницей, например: /newfield Стратегические партнёрства strategy")
+    existing = db.ops.get("direction", code) or db.one("SELECT * FROM directions WHERE lower(name)=lower(?)", name)
+    if existing:
+        return await m.reply_text(f'Такое направление уже есть: {existing["code"]} · {existing["name"]}. Уточните название или код.')
+    direction = db.ops.create("direction", {"code": code, "name": name}, actor_id=m.from_user.id, source="command:newfield")
+    DEPTS[code] = name
+    await m.reply_text(f'Направление создано: {direction["code"]} · {direction["name"]}.')
+    await refresh_dashboard()
+
+
+async def cmd_fields(update: Update, ctx):
+    rows = db.ops.list("direction", limit=100)
+    lines = [f'{d["code"]} · {d["name"]}' + (" · архив" if d["state"] == "archive" else "") for d in rows]
+    await update.effective_message.reply_text("\n".join(lines) or "Направлений пока нет.")
+
+
+def idea_line(idea):
+    links = ", ".join(idea.get(key) for key in ("project_id", "task_id", "event_id") if idea.get(key))
+    return (f'{idea["id"]} · {idea["text"]} — {IDEA_STATUS_RU.get(idea["status"], idea["status"])}'
+            f' · {DEPTS.get(idea.get("dept"), "без направления")}' + (f' · {links}' if links else ""))
+
+
+async def cmd_idea(update: Update, ctx):
+    m = update.effective_message
+    if not ctx.args:
+        return await m.reply_text("Формат: /idea Текст идеи #event · изменение: /idea I4 статус обсуждается")
+    first = ctx.args[0].upper()
+    if not re.fullmatch(r"I\d+", first):
+        parsed = parse_new_text(" ".join(ctx.args), DEPTS, parse_date)
+        if not parsed["title"]:
+            return await m.reply_text("Добавьте текст идеи.")
+        idea = db.ops.create("idea", {
+            "text": parsed["title"], "dept": parsed["dept"] or chat_info(m.chat_id).get("dept"),
+        }, actor_id=m.from_user.id, source="command:idea")
+        await m.reply_text("Идея записана:\n" + idea_line(idea))
+        await refresh_dashboard()
+        return
+
+    idea = db.ops.get("idea", first)
+    if not idea:
+        return await m.reply_text("Нет такой идеи.")
+    text = " ".join(ctx.args[1:])
+    changes = parse_idea_change(text, DEPTS)
+    if not changes:
+        return await m.reply_text("Не понял изменение. Примеры: /idea I4 обсуждается · /idea I4 в реализацию · /idea I4 проект P2")
+    for field, entity in (("project_id", "project"), ("task_id", "task"), ("event_id", "event")):
+        if changes.get(field) and not db.ops.get(entity, changes[field]):
+            return await m.reply_text(f'Объект {changes[field]} не найден.')
+    created_project = None
+    if changes.get("status") == "implementing" and not any(idea.get(key) for key in ("project_id", "task_id")) and not changes.get("project_id") and not changes.get("task_id"):
+        created_project = db.ops.create("project", {
+            "title": idea["text"], "dept": changes.get("dept") or idea.get("dept"), "status": "active",
+        }, actor_id=m.from_user.id, source="command:idea")
+        changes["project_id"] = created_project["id"]
+    updated = db.ops.update(
+        "idea", first, changes, actor_id=m.from_user.id, source="command:idea", expected_version=idea["version"],
+    )
+    suffix = f' Создан проект {created_project["id"]}.' if created_project else ""
+    await m.reply_text("Идея обновлена:\n" + idea_line(updated) + suffix)
+    await refresh_dashboard()
+
+
+async def cmd_ideas(update: Update, ctx):
+    m = update.effective_message
+    dept = ctx.args[0] if ctx.args and ctx.args[0] in DEPTS else chat_info(m.chat_id).get("dept")
+    rows = db.ops.list("idea", limit=100, **({"dept": dept} if dept else {}))
+    await m.reply_text("\n".join(idea_line(i) for i in rows[:40]) or "Идей пока нет.")
+
+
+def project_line(project):
+    health = HEALTH_RU[project_health(project, today())]
+    return (f'{health} {project["id"]} · {project["title"]} — {PROJECT_STATUS_RU.get(project["status"], project["status"])}'
+            f' · {DEPTS.get(project.get("dept"), "без направления")} · {project.get("owner") or "без ответственного"}'
+            f' · {fmt_date(project.get("due"))}')
+
+
+async def cmd_project(update: Update, ctx):
+    m = update.effective_message
+    if not ctx.args:
+        return await m.reply_text("Формат: /project add Название #event до 20.12 @ivan · изменение: /project P2 статус активен")
+    if ctx.args[0].lower() == "add":
+        parsed = parse_new_text(" ".join(ctx.args[1:]), DEPTS, parse_date)
+        if not parsed["title"]:
+            return await m.reply_text("Добавьте название проекта.")
+        person = person_by_handle(parsed["owner"])
+        project = db.ops.create("project", {
+            "title": parsed["title"], "dept": parsed["dept"] or chat_info(m.chat_id).get("dept"),
+            "due": parsed["due"], "owner": parsed["owner"], "owner_user_id": (person or {}).get("user_id"),
+        }, actor_id=m.from_user.id, source="command:project")
+        await m.reply_text("Проект создан:\n" + project_line(project))
+        await refresh_dashboard()
+        return
+
+    pid = ctx.args[0].upper()
+    project = db.ops.get("project", pid)
+    if not project:
+        return await m.reply_text("Нет такого проекта.")
+    changes = parse_project_change(" ".join(ctx.args[1:]), DEPTS, parse_date)
+    if not changes:
+        return await m.reply_text("Не понял изменение. Примеры: /project P2 активен · /project P2 до 01.04 @ivan · /project P2 на паузе")
+    if "owner" in changes:
+        person = person_by_handle(changes["owner"])
+        changes["owner_user_id"] = (person or {}).get("user_id")
+    if changes.get("status") == "cancelled":
+        return await request_confirmation(m, "project_update", "project", pid, changes, project["version"], f'Отменить проект {pid} «{project["title"]}»?')
+    updated = db.ops.update(
+        "project", pid, changes, actor_id=m.from_user.id, source="command:project", expected_version=project["version"],
+    )
+    await m.reply_text("Проект обновлён:\n" + project_line(updated))
+    await refresh_dashboard()
+
+
+async def cmd_projects(update: Update, ctx):
+    m = update.effective_message
+    dept = ctx.args[0] if ctx.args and ctx.args[0] in DEPTS else chat_info(m.chat_id).get("dept")
+    rows = db.ops.list("project", limit=100, **({"dept": dept} if dept else {}))
+    rows = [p for p in rows if p["status"] not in ("done", "cancelled")]
+    await m.reply_text("\n".join(project_line(p) for p in rows[:40]) or "Активных проектов нет.")
 
 
 async def cmd_tasks(update: Update, ctx):
@@ -604,12 +731,11 @@ async def cmd_set(update: Update, ctx, field):
     t = db.one("SELECT * FROM tasks WHERE id=?", tid)
     if not t:
         return await m.reply_text("Нет такой задачи.")
-    if not (is_manager(m.from_user.id) or t["owner_user_id"] == m.from_user.id):
-        return await m.reply_text("Менять задачу может исполнитель, лид или руководство.")
-    if t["board"] == "heads" and not is_head(m.from_user.id) and t["owner_user_id"] != m.from_user.id:
-        return await m.reply_text("Задачи доски руководства меняют главные руководители.")
+    if field == "drop":
+        return await request_confirmation(m, "task_update", "task", tid, {"status": "cancelled"}, t["version"], f'Отменить задачу {tid} «{t["title"]}»?')
+
     def save(**fields):
-        return db.update_task(tid, actor_id=m.from_user.id, source=f"command:{field}", **fields)
+        return db.update_task(tid, actor_id=m.from_user.id, source=f"command:{field}", expected_version=t["version"], **fields)
 
     arg = ctx.args[1] if len(ctx.args) > 1 else None
     if field == "done":
@@ -626,6 +752,8 @@ async def cmd_set(update: Update, ctx, field):
     elif field == "status":
         if arg not in STATUS_RU:
             return await m.reply_text(usage)
+        if arg == "cancelled":
+            return await request_confirmation(m, "task_update", "task", tid, {"status": "cancelled"}, t["version"], f'Отменить задачу {tid} «{t["title"]}»?')
         save(status=arg)
     elif field == "kind":
         k = KIND_ALIASES.get(arg.lower())
@@ -652,6 +780,172 @@ async def cmd_set(update: Update, ctx, field):
     await refresh_dashboard()
 
 
+async def cmd_task(update: Update, ctx):
+    """/task T12 перенеси на 20.12 и назначь @ivan"""
+    m = update.effective_message
+    if len(ctx.args) < 2:
+        return await m.reply_text("Формат: /task T12 перенеси на 20.12 и назначь @ivan")
+    tid = ctx.args[0].upper()
+    task = db.ops.get("task", tid)
+    if not task:
+        return await m.reply_text("Нет такой задачи.")
+    changes = parse_task_change(" ".join(ctx.args[1:]), DEPTS, parse_date)
+    if not changes:
+        return await m.reply_text("Не понял изменение. Можно менять статус, срок, исполнителя, направление, тип, поток и проект.")
+    if "owner" in changes:
+        person = person_by_handle(changes["owner"])
+        changes["owner_user_id"] = (person or {}).get("user_id")
+    if changes.get("kind") == "recurring" and not task.get("recurring"):
+        changes["recurring"] = "weekly"
+    if changes.get("status") == "cancelled":
+        return await request_confirmation(m, "task_update", "task", tid, changes, task["version"], f'Отменить задачу {tid} «{task["title"]}»?')
+    try:
+        db.update_task(tid, actor_id=m.from_user.id, source="command:task", expected_version=task["version"], **changes)
+    except ConflictError:
+        return await m.reply_text("Задача уже изменена другим участником. Откройте её заново и повторите изменение.")
+    if changes.get("status") == "done":
+        spawn_next_recurring(tid, actor_id=m.from_user.id)
+    updated = db.ops.get("task", tid)
+    await m.reply_text(f'{tid} обновлена: {updated["title"]}\nСтатус: {STATUS_RU[updated["status"]]} · {updated["owner"] or "без ответственного"} · {fmt_date(updated["due"])}')
+    await refresh_dashboard()
+
+
+# ---------- подтверждения опасных действий ----------
+async def request_confirmation(m, action, object_type, object_id, payload, expected_version, prompt):
+    token = uuid.uuid4().hex[:16]
+    db.x(
+        """INSERT INTO confirmations
+           (token,action,object_type,object_id,payload,expected_version,initiator_id,created_at)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        token, action, object_type, str(object_id), json.dumps(payload, ensure_ascii=False), expected_version, m.from_user.id, now_iso(),
+    )
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("Подтвердить", callback_data=f"confirm:{token}:yes"),
+        InlineKeyboardButton("Не выполнять", callback_data=f"confirm:{token}:no"),
+    ]])
+    await m.reply_text(prompt, reply_markup=keyboard)
+
+
+async def handle_confirmation(update: Update, ctx):
+    query = update.callback_query
+    try:
+        _, token, decision = query.data.split(":", 2)
+    except (ValueError, AttributeError):
+        return await query.answer("Некорректная кнопка.", show_alert=True)
+    pending = db.one("SELECT * FROM confirmations WHERE token=? AND state='open'", token)
+    if not pending:
+        return await query.answer("Эта кнопка уже использована или устарела.", show_alert=True)
+    if query.from_user.id != pending["initiator_id"]:
+        return await query.answer("Подтвердить действие может только тот, кто его запросил.", show_alert=True)
+    if decision == "no":
+        db.x("UPDATE confirmations SET state='cancelled' WHERE token=?", token)
+        await query.answer()
+        return await query.edit_message_text("Действие не выполнено, объект не изменён.")
+    if decision != "yes":
+        return await query.answer("Некорректное действие.", show_alert=True)
+
+    entity = pending["object_type"]
+    object_id = pending["object_id"]
+    current = db.ops.get(entity, object_id)
+    if not current:
+        db.x("UPDATE confirmations SET state='stale' WHERE token=?", token)
+        await query.answer()
+        return await query.edit_message_text("Объект больше не существует. Действие не выполнено.")
+    if current["version"] != pending["expected_version"]:
+        db.x("UPDATE confirmations SET state='stale' WHERE token=?", token)
+        await query.answer()
+        return await query.edit_message_text(
+            f'Объект уже изменён: актуальная версия {current["version"]}. Проверьте его и повторите команду.'
+        )
+    try:
+        updated = db.ops.update(
+            entity, object_id, json.loads(pending["payload"]), actor_id=query.from_user.id,
+            source=f'confirm:{pending["action"]}', expected_version=pending["expected_version"],
+        )
+    except ConflictError:
+        db.x("UPDATE confirmations SET state='stale' WHERE token=?", token)
+        await query.answer()
+        return await query.edit_message_text("Версия объекта изменилась. Действие не выполнено.")
+    db.x("UPDATE confirmations SET state='done' WHERE token=?", token)
+    await query.answer("Готово")
+    title = updated.get("title") or updated.get("text") or object_id
+    await query.edit_message_text(f'Действие подтверждено: {object_id} · {title}.')
+    await refresh_dashboard()
+
+
+# ---------- история ----------
+HISTORY_PREFIXES = {
+    "T": "task", "I": "idea", "P": "project", "R": "recurring_process", "M": "meeting", "F": "followup",
+    "E": "event", "K": "knowledge_item", "MO": "motivation", "SN": "sanction", "MT": "metric", "A": "activity",
+}
+HISTORY_ALIASES = {"field": "direction", "direction": "direction", "person": "person", "chat": "chat", "artifact": "artifact"}
+HISTORY_FIELDS = {
+    "title": "название", "text": "текст", "status": "статус", "state": "состояние", "due": "срок",
+    "owner": "ответственный", "owner_user_id": "ID ответственного", "dept": "направление", "kind": "тип",
+    "project_id": "проект", "task_id": "задача", "event_id": "мероприятие", "email": "email",
+    "role": "роль", "mode": "режим", "description": "описание", "content": "содержание", "value": "значение",
+}
+
+
+def history_value(value):
+    if value is None:
+        return "—"
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False)
+    else:
+        value = str(value)
+    return value[:90] + ("…" if len(value) > 90 else "")
+
+
+def history_target(args):
+    if len(args) >= 2:
+        entity = HISTORY_ALIASES.get(args[0].lower(), args[0].lower())
+        db.ops.spec(entity)
+        object_id = args[1]
+        if entity in ("person", "chat", "artifact"):
+            object_id = int(object_id)
+        return entity, object_id
+    value = args[0].upper()
+    match = re.fullmatch(r"([A-Z]+)(\d+)", value)
+    if not match or match.group(1) not in HISTORY_PREFIXES:
+        raise ValidationError("Неизвестный ID")
+    return HISTORY_PREFIXES[match.group(1)], value
+
+
+async def cmd_history(update: Update, ctx):
+    m = update.effective_message
+    if not ctx.args:
+        return await m.reply_text("Формат: /history T12 · /history I4 · /history P2 · /history field event")
+    try:
+        entity, object_id = history_target(ctx.args)
+    except (ValidationError, ValueError):
+        return await m.reply_text("Не понял объект. Примеры: /history T12, /history I4, /history field event")
+    obj = db.ops.get(entity, object_id)
+    if not obj:
+        return await m.reply_text("Объект не найден.")
+    rows = db.ops.history(entity, object_id, limit=10)
+    if not rows:
+        return await m.reply_text("Для этого объекта пока нет записей истории. Начальные данные seed не журналируются.")
+    title = obj.get("title") or obj.get("text") or obj.get("name") or object_id
+    lines = [f"История {object_id} · {title}"]
+    for row in rows:
+        actor = author(row["actor_id"]) if row["actor_id"] else "система"
+        if actor == "?" and row["actor_id"]:
+            actor = f'user_id {row["actor_id"]}'
+        stamp = datetime.fromisoformat(row["created_at"]).astimezone(TZ).strftime("%d.%m %H:%M")
+        if row["action"] == "create":
+            lines.append(f'• {stamp} · {actor}: создание ({row["source"]})')
+            continue
+        changes = []
+        for field, change in (row["changes"] or {}).items():
+            if field in ("updated_at", "updated_by", "version", "due_history"):
+                continue
+            label = HISTORY_FIELDS.get(field, field)
+            changes.append(f'{label}: {history_value(change["from"])} → {history_value(change["to"])}')
+        lines.append(f'• {stamp} · {actor}: ' + ("; ".join(changes) or "служебное обновление"))
+    await m.reply_text("\n".join(lines))
+
+
 async def cmd_events(update: Update, ctx):
     rows = db.q("SELECT * FROM events WHERE status!='cancelled' ORDER BY COALESCE(date, month||'-28', '9999')")
     lines = []
@@ -667,8 +961,8 @@ async def cmd_event(update: Update, ctx):
     """/event add Название 20.12 [kind] · /event date E2 18.12 · /event status E2 confirmed"""
     m = update.effective_message
     a = ctx.args
-    if not is_manager(m.from_user.id) or not a:
-        return await m.reply_text("Формат (лиды и руководство):\n/event add Лекторий с Альфой 20.12 open\n/event date E2 18.12\n/event status E2 confirmed|held|cancelled")
+    if not a:
+        return await m.reply_text("Формат:\n/event add Лекторий с Альфой 20.12 open\n/event date E2 18.12\n/event status E2 confirmed|held|cancelled")
     if a[0] == "add" and len(a) >= 3:
         kind = a[-1] if a[-1] in SEED["event_templates"] else "open"
         rest = a[1:-1] if kind == a[-1] else a[1:]
@@ -686,9 +980,12 @@ async def cmd_event(update: Update, ctx):
         await m.reply_text(f"Дата {a[1].upper()}: {fmt_date(d)}." + (f" Создано задач подготовки: {n}." if n else " Сроки задач подготовки сдвинуты."))
     elif a[0] == "status" and len(a) == 3 and a[2] in EVENT_STATUS:
         eid = a[1].upper()
-        if not db.ops.get("event", eid):
+        event = db.ops.get("event", eid)
+        if not event:
             return await m.reply_text("Нет такого мероприятия.")
-        db.ops.update("event", eid, {"status": a[2]}, actor_id=m.from_user.id, source="command")
+        if a[2] == "cancelled":
+            return await request_confirmation(m, "event_update", "event", eid, {"status": "cancelled"}, event["version"], f'Отменить мероприятие {eid} «{event["title"]}»?')
+        db.ops.update("event", eid, {"status": a[2]}, actor_id=m.from_user.id, source="command", expected_version=event["version"])
         await m.reply_text("Статус обновлён.")
     else:
         return await m.reply_text("Не понял. /help")
@@ -726,10 +1023,7 @@ async def cmd_artifacts(update: Update, ctx):
 
 
 async def cmd_review(update: Update, ctx):
-    m = update.effective_message
-    if chat_info(m.chat_id)["kind"] != "heads":
-        return
-    await m.reply_text(review_text() or "Проверять нечего.")
+    await update.effective_message.reply_text(review_text() or "Проверять нечего.")
 
 
 def review_text():
@@ -747,9 +1041,12 @@ def review_text():
 
 async def cmd_apply(update: Update, ctx, accept=True):
     m = update.effective_message
-    if not is_head(m.from_user.id) or not ctx.args:
-        return
-    sid = int(ctx.args[0].lstrip("Ss"))
+    if not ctx.args:
+        return await m.reply_text("Формат: /apply S1 или /reject S1")
+    try:
+        sid = int(ctx.args[0].lstrip("Ss"))
+    except ValueError:
+        return await m.reply_text("Номер предложения должен выглядеть как S1.")
     s = db.one("SELECT * FROM suggestions WHERE id=? AND state='open'", sid)
     if not s:
         return await m.reply_text("Нет такого пункта.")
@@ -766,8 +1063,8 @@ async def cmd_apply(update: Update, ctx, accept=True):
 async def cmd_kr(update: Update, ctx):
     """/kr KR2.4 15800 [комментарий] — фактическое значение ключевого результата."""
     m = update.effective_message
-    if not is_manager(m.from_user.id) or len(ctx.args) < 2:
-        return await m.reply_text("Формат: /kr KR2.4 15800 комментарий (лиды и руководство)")
+    if len(ctx.args) < 2:
+        return await m.reply_text("Формат: /kr KR2.4 15800 комментарий")
     vals = db.kv_get("kr_values", {})
     v = ctx.args[1].replace(" ", "")
     vals[ctx.args[0].upper()] = {"value": float(v) if v.replace(".", "").isdigit() else v,
@@ -782,17 +1079,14 @@ async def cmd_dashboard(update: Update, ctx):
 
 
 async def cmd_report(update: Update, ctx):
-    m = update.effective_message
-    if chat_info(m.chat_id)["kind"] != "heads":
-        return await m.reply_text("Отчёты доступны только в чате главных руководителей.")
     month = ctx.args[0] if ctx.args else (today().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
     await monthly_reports(ctx, month=month)
 
 
 async def cmd_approve(update: Update, ctx):
     m = update.effective_message
-    if chat_info(m.chat_id)["kind"] != "heads" or not ctx.args:
-        return await m.reply_text("Формат (в чате руководителей): /approve 2027-01")
+    if not ctx.args:
+        return await m.reply_text("Формат: /approve 2027-01")
     for r in db.q("SELECT * FROM lead_reports WHERE month=?", ctx.args[0]):
         p = json.loads(r["payload"])
         p["approved"] = True
@@ -932,8 +1226,10 @@ def main():
     # URL Telegram API содержит токен: не писать HTTP-запросы в логи.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     app = Application.builder().token(CFG["telegram_token"]).build()
-    cmds = {"help": cmd_help, "start": cmd_help, "planerka": cmd_planerka, "newtask": cmd_newtask, "bind": cmd_bind,
-            "role": cmd_role, "tasks": cmd_tasks, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
+    cmds = {"help": cmd_help, "start": cmd_help, "planerka": cmd_planerka, "newtask": cmd_newtask, "task": cmd_task,
+            "bind": cmd_bind, "role": cmd_role, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
+            "idea": cmd_idea, "ideas": cmd_ideas, "project": cmd_project, "projects": cmd_projects,
+            "history": cmd_history, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
             "artifacts": cmd_artifacts, "review": cmd_review, "kr": cmd_kr, "dashboard": cmd_dashboard,
             "report": cmd_report, "approve": cmd_approve,
             "apply": lambda u, c: cmd_apply(u, c, True), "reject": lambda u, c: cmd_apply(u, c, False)}
@@ -941,6 +1237,7 @@ def main():
         cmds[f] = (lambda fld: (lambda u, c: cmd_set(u, c, fld)))(f)
     for name, fn in cmds.items():
         app.add_handler(CommandHandler(name, fn))
+    app.add_handler(CallbackQueryHandler(handle_confirmation, pattern=r"^confirm:"))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, on_message))
 
     j = app.job_queue
