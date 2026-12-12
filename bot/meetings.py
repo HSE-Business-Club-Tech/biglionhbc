@@ -1,0 +1,313 @@
+"""Разбор встреч, приглашения, фоллоу-апы и контроль замыкания."""
+import json
+import re
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from .db import now_iso
+
+
+HANDLE_RE = re.compile(r"(?<!\w)@[A-Za-z0-9_]+")
+DATE_RE = re.compile(r"\b(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\b")
+TIME_RE = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
+
+
+def parse_meeting_text(text, now, default_minutes=60):
+    """Разбирает «Планёрка 15.12 18:00 @ivan @anna» без обращения к LLM."""
+    date_match = DATE_RE.search(text)
+    times = list(TIME_RE.finditer(text))
+    if not date_match or not times:
+        return {"error": "Укажите дату и время, например: /meeting Планёрка 15.12 18:00 @ivan @anna"}
+    year = int(date_match.group(3)) if date_match.group(3) else now.year
+    year = year + 2000 if year < 100 else year
+    try:
+        day = datetime(year, int(date_match.group(2)), int(date_match.group(1))).date()
+        start = datetime.combine(day, time(int(times[0].group(1)), int(times[0].group(2))), tzinfo=now.tzinfo)
+        if len(times) > 1:
+            end = datetime.combine(day, time(int(times[1].group(1)), int(times[1].group(2))), tzinfo=now.tzinfo)
+        else:
+            end = start + timedelta(minutes=default_minutes)
+    except ValueError:
+        return {"error": "Не удалось распознать дату или время."}
+    if end <= start:
+        end += timedelta(days=1)
+    title = DATE_RE.sub("", text)
+    title = TIME_RE.sub("", title)
+    title = HANDLE_RE.sub("", title)
+    title = re.sub(r"\s+", " ", title).strip(" ,;—-")
+    return {
+        "title": title or "Встреча", "start": start.isoformat(timespec="minutes"),
+        "end": end.isoformat(timespec="minutes"), "participants": HANDLE_RE.findall(text),
+    }
+
+
+def latest_followup(db, meeting_id):
+    row = db.one(
+        "SELECT * FROM followups WHERE meeting_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", meeting_id,
+    )
+    if not row:
+        return None
+    for key in ("decisions", "tasks", "links", "recipients", "deliveries"):
+        row[key] = json.loads(row[key]) if row.get(key) else []
+    row["pending_review"] = row.get("pending_review") or 0
+    return row
+
+
+def closure_for(meeting, followup, now, reminder_hours=2, deadline_hours=24):
+    if meeting["status"] == "cancelled":
+        return "neutral", False
+    if not meeting.get("end"):
+        return meeting.get("closure_state") or "neutral", False
+    end = datetime.fromisoformat(meeting["end"])
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=now.tzinfo)
+    elapsed = now - end.astimezone(now.tzinfo)
+    if elapsed.total_seconds() < 0:
+        return "neutral", False
+    delivered = bool(
+        followup and followup["state"] == "delivered" and not followup.get("pending_review")
+    )
+    if delivered:
+        return "green", False
+    overdue = elapsed >= timedelta(hours=deadline_hours)
+    reminder = elapsed >= timedelta(hours=reminder_hours) and not meeting.get("followup_reminded_at")
+    return ("red" if overdue else "yellow"), reminder
+
+
+class MeetingService:
+    def __init__(self, db, calendar, mailer, tz_name="Europe/Moscow", suggest=None, cfg=None):
+        self.db = db
+        self.calendar = calendar
+        self.mailer = mailer
+        self.tz = ZoneInfo(tz_name)
+        self.suggest = suggest
+        self.cfg = cfg or {}
+
+    def now(self):
+        return datetime.now(self.tz)
+
+    def _description(self, meeting):
+        people = ", ".join(meeting.get("participants") or []) or "не указаны"
+        return f"Участники: {people}\nБизнес-клуб ВШЭ · Большой Лев\nID: {meeting['uid']}"
+
+    def _people(self, handles):
+        known, missing = [], []
+        for handle in dict.fromkeys(handles):
+            person = self.db.one("SELECT * FROM people WHERE lower(username)=?", handle.lstrip("@").lower())
+            if person and person.get("email"):
+                known.append({
+                    "handle": handle, "user_id": person["user_id"], "name": person.get("name"),
+                    "email": person["email"],
+                })
+            else:
+                missing.append({"handle": handle, "state": "missing_email", "error": "Нет email в справочнике"})
+        return known, missing
+
+    def _review(self, meeting_id, reason):
+        if self.suggest:
+            self.suggest(meeting_id, reason)
+
+    def _invitation_issues(self, meeting):
+        issues = [item for item in meeting.get("invitations") or [] if item.get("state") != "sent"]
+        if meeting.get("calendar_error"):
+            issues.append({"handle": "Календарь", "error": meeting["calendar_error"]})
+        return issues
+
+    async def create(self, data, actor_id=None, source="command:meeting"):
+        values = dict(data)
+        if values.get("start"):
+            start = datetime.fromisoformat(values["start"])
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=self.tz)
+            values["start"] = start.isoformat(timespec="minutes")
+            if not values.get("end"):
+                values["end"] = (start + timedelta(minutes=self.calendar.default_minutes)).isoformat(timespec="minutes")
+        meeting = self.db.ops.create("meeting", {
+            **values, "invitations": [], "delivery_chat_ids": values.get("delivery_chat_ids") or [],
+        }, actor_id=actor_id, source=source)
+        return await self._setup_calendar_and_invitations(meeting, actor_id, source, resend=False)
+
+    async def _setup_calendar_and_invitations(self, meeting, actor_id, source, resend):
+        changes = {}
+        if not meeting.get("calendar_event_id") and self.calendar.enabled:
+            try:
+                event_id, url = await self.calendar.create(
+                    meeting["title"], meeting["start"], meeting["end"], self._description(meeting), uid=meeting["uid"],
+                )
+                changes.update(calendar_event_id=event_id, calendar_url=url, calendar_error=None)
+            except Exception as exc:
+                changes["calendar_error"] = str(exc)[:300]
+        elif not self.calendar.enabled:
+            changes["calendar_error"] = "Яндекс CalDAV не настроен"
+        meeting.update(changes)
+
+        recipients, missing = self._people(meeting.get("participants") or [])
+        previous = {item["handle"]: item for item in meeting.get("invitations") or []}
+        if resend:
+            to_send = recipients
+        else:
+            to_send = [person for person in recipients if previous.get(person["handle"], {}).get("state") != "sent"]
+        sent = []
+        if to_send and not meeting.get("calendar_error"):
+            sent = await self.mailer.send(meeting, to_send, sequence=meeting.get("version", 1))
+        elif to_send:
+            sent = [{**person, "state": "error", "error": "Событие не создано в календаре"} for person in to_send]
+        results = {(item["handle"]): item for item in sent}
+        invitations = []
+        for handle in dict.fromkeys(meeting.get("participants") or []):
+            if handle in results:
+                invitations.append(results[handle])
+            elif handle in previous and previous[handle].get("state") == "sent":
+                invitations.append(previous[handle])
+            else:
+                invitations.append(next(item for item in missing if item["handle"] == handle))
+        changes["invitations"] = invitations
+        updated = self.db.ops.update(
+            "meeting", meeting["uid"], changes, actor_id=actor_id, source=source,
+            expected_version=meeting["version"],
+        )
+        issues = self._invitation_issues(updated)
+        if issues:
+            reason = "; ".join(f'{item["handle"]}: {item.get("error") or item["state"]}' for item in issues)
+            self._review(updated["uid"], reason)
+        return updated
+
+    async def retry_invitations(self, meeting_id, actor_id=None):
+        meeting = self.db.ops.require("meeting", meeting_id)
+        return await self._setup_calendar_and_invitations(meeting, actor_id, "review:meeting", resend=False)
+
+    async def reschedule(self, meeting_id, start, end, actor_id=None):
+        meeting = self.db.ops.require("meeting", meeting_id)
+        if self.calendar.enabled and meeting.get("calendar_event_id"):
+            await self.calendar.update(
+                meeting["calendar_event_id"], meeting["uid"], meeting["title"], start, end, self._description(meeting),
+            )
+        updated = self.db.ops.update("meeting", meeting_id, {
+            "start": start, "end": end, "status": "planned", "closure_state": "neutral",
+            "followup_reminded_at": None, "calendar_error": None,
+        }, actor_id=actor_id, source="command:meeting", expected_version=meeting["version"])
+        return await self._setup_calendar_and_invitations(updated, actor_id, "command:meeting", resend=True)
+
+    async def cancel(self, meeting_id, actor_id=None):
+        meeting = self.db.ops.require("meeting", meeting_id)
+        if self.calendar.enabled and meeting.get("calendar_event_id"):
+            await self.calendar.delete(meeting["calendar_event_id"], meeting["uid"])
+        recipients = [
+            item for item in meeting.get("invitations") or []
+            if item.get("state") == "sent" and item.get("email")
+        ]
+        cancel_results = await self.mailer.send(meeting, recipients, method="CANCEL") if recipients else []
+        updated = self.db.ops.update("meeting", meeting_id, {
+            "status": "cancelled", "closure_state": "neutral", "followup_reminded_at": None,
+        }, actor_id=actor_id, source="confirm:meeting_cancel", expected_version=meeting["version"])
+        return updated, cancel_results
+
+    def start_followup(self, meeting_id, summary, recipients, actor_id=None):
+        meeting = self.db.ops.require("meeting", meeting_id)
+        recipients = list(dict.fromkeys(int(chat_id) for chat_id in recipients if chat_id is not None))
+        existing = latest_followup(self.db, meeting_id)
+        data = {
+            "meeting_id": meeting_id, "summary": summary, "recipients": recipients,
+            "deliveries": [{"chat_id": chat_id, "state": "pending"} for chat_id in recipients],
+            "decisions": [], "tasks": [], "links": re.findall(r"https?://\S+", summary),
+            "pending_review": 0, "state": "draft", "author_user_id": actor_id,
+        }
+        if existing:
+            return self.db.ops.update(
+                "followup", existing["id"], data, actor_id=actor_id, source="command:followup",
+                expected_version=existing["version"],
+            )
+        return self.db.ops.create("followup", data, actor_id=actor_id, source="command:followup")
+
+    def finish_followup(self, followup_id, decisions, tasks, pending_review, actor_id=None):
+        followup = self.db.ops.require("followup", followup_id)
+        return self.db.ops.update("followup", followup_id, {
+            "decisions": decisions, "tasks": tasks, "pending_review": pending_review, "state": "ready",
+        }, actor_id=actor_id, source="command:followup", expected_version=followup["version"])
+
+    @staticmethod
+    def followup_text(meeting, followup):
+        lines = [f'Фоллоу-ап {meeting["uid"]} · {meeting["title"]}', "", followup["summary"]]
+        if followup.get("decisions"):
+            lines.extend(["", "Решения:"] + [f'• {item}' for item in followup["decisions"]])
+        if followup.get("tasks"):
+            lines.extend(["", "Поручения:"] + [f'• {item}' for item in followup["tasks"]])
+        return "\n".join(lines)
+
+    async def deliver(self, bot, followup_id, actor_id=None):
+        followup = self.db.ops.require("followup", followup_id)
+        meeting = self.db.ops.require("meeting", followup["meeting_id"])
+        deliveries = []
+        for item in followup.get("deliveries") or []:
+            if item.get("state") == "delivered":
+                deliveries.append(item)
+                continue
+            try:
+                sent = await bot.send_message(
+                    item["chat_id"], self.followup_text(meeting, followup)[:4000], disable_web_page_preview=True,
+                )
+                deliveries.append({
+                    **item, "state": "delivered", "delivered_at": now_iso(),
+                    "message_id": getattr(sent, "message_id", None), "error": None,
+                })
+            except Exception as exc:
+                deliveries.append({**item, "state": "error", "error": str(exc)[:300]})
+        states = {item["state"] for item in deliveries}
+        if not deliveries:
+            state = "ready"
+        elif states == {"delivered"}:
+            state = "delivered"
+        elif "delivered" in states:
+            state = "partial"
+        elif "error" in states:
+            state = "error"
+        else:
+            state = "ready"
+        updated = self.db.ops.update("followup", followup_id, {
+            "deliveries": deliveries, "state": state,
+        }, actor_id=actor_id, source="delivery:telegram", expected_version=followup["version"])
+        self.sync(now=self.now(), mark_reminders=False)
+        return updated
+
+    def resolve_review(self, followup_id, actor_id=None):
+        followup = self.db.ops.require("followup", followup_id)
+        if not followup.get("pending_review"):
+            return followup
+        updated = self.db.ops.update("followup", followup_id, {
+            "pending_review": max(0, followup["pending_review"] - 1),
+        }, actor_id=actor_id, source="review:followup", expected_version=followup["version"])
+        self.sync(now=self.now(), mark_reminders=False)
+        return updated
+
+    def sync(self, now=None, mark_reminders=True):
+        now = now or self.now()
+        reminder_hours = self.cfg.get("reminder_hours", 2)
+        deadline_hours = self.cfg.get("deadline_hours", 24)
+        reminders, changed = [], []
+        for meeting in self.db.ops.list("meeting", limit=1000):
+            if meeting["status"] == "cancelled":
+                continue
+            followup = latest_followup(self.db, meeting["uid"])
+            closure, reminder = closure_for(meeting, followup, now, reminder_hours, deadline_hours)
+            ended = False
+            if meeting.get("end"):
+                end = datetime.fromisoformat(meeting["end"])
+                if end.tzinfo is None:
+                    end = end.replace(tzinfo=self.tz)
+                ended = end.astimezone(self.tz) <= now
+            status = "done" if ended else "planned"
+            values = {}
+            if meeting.get("closure_state") != closure:
+                values["closure_state"] = closure
+            if meeting.get("status") != status:
+                values["status"] = status
+            if reminder:
+                reminders.append(meeting["uid"])
+                if mark_reminders:
+                    values["followup_reminded_at"] = now.isoformat(timespec="seconds")
+            if values:
+                changed.append(self.db.ops.update(
+                    "meeting", meeting["uid"], values, actor_id=None, source="scheduler:meeting_closure",
+                    expected_version=meeting["version"],
+                ))
+        return {"changed": changed, "reminders": reminders}

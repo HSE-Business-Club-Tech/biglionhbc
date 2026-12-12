@@ -2,7 +2,7 @@
 
 Что делает:
   * молча читает рабочие чаты и раз в N минут сам записывает поручения, встречи, мероприятия, решения и смену статусов;
-    неуверенные записи помечает «проверить», спорные изменения откладывает на разбор руководству;
+    неуверенные записи помечает «проверить», спорные изменения откладывает на разбор;
   * /newtask — ручная постановка задачи свободным текстом;
   * ведёт три типа задач (стратегические проекты, операционные, регулярные циклы), отдельную доску главных
     руководителей с потоками (тим-лиды, руководители, Совет президентов, администрация университета);
@@ -10,7 +10,7 @@
   * собирает артефакты направлений (ссылки на Google-таблицы, документы, папки и т. п.);
   * разбирает итоги планёрки (/planerka);
   * напоминания, сводки и отчёты по лидам на текущем этапе отправляет только в чат главных руководителей;
-  * встречи пишет в Google Календарь, данные выгружает в дашборд.
+  * встречи пишет в Яндекс Календарь через CalDAV, данные выгружает в дашборд.
 """
 import json
 import logging
@@ -30,7 +30,9 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 from . import export as exporter
 from .db import DB, now_iso
 from .gcal import Calendar
+from .invitations import InvitationMailer
 from .llm import LLM
+from .meetings import MeetingService, latest_followup, parse_meeting_text
 from .metrics import dept_facts
 from .operations import ConflictError, ValidationError
 from .product import parse_idea_change, parse_new_text, parse_project_change, parse_task_change, project_health, slugify
@@ -59,7 +61,11 @@ db = DB(CFG.get("db_path", str(ROOT / "data" / "club.db")))
 db.seed(SEED)
 DEPTS.update({d["code"]: d["name"] for d in db.q("SELECT code,name FROM directions WHERE state='active'")})
 llm = LLM(CFG["llm"])
-cal = Calendar(CFG.get("google_calendar", {}), CFG.get("timezone", "Europe/Moscow"))
+cal = Calendar(CFG.get("caldav", {}), CFG.get("timezone", "Europe/Moscow"))
+mailer = InvitationMailer(CFG.get("smtp", {}), CFG.get("timezone", "Europe/Moscow"))
+meeting_service = MeetingService(
+    db, cal, mailer, CFG.get("timezone", "Europe/Moscow"), cfg=CFG.get("meetings", {}),
+)
 MIN_CONF = CFG.get("min_confidence", 0.6)          # ниже — бот игнорирует
 REVIEW_CONF = CFG.get("review_confidence", 0.8)    # ниже — запись с пометкой «проверить»
 AUTO_CONF = CFG.get("auto_status_confidence", 0.85)
@@ -267,9 +273,19 @@ async def process_batches(ctx: ContextTypes.DEFAULT_TYPE):
         await refresh_dashboard()
 
 
-def suggest(chat_id, it, reason):
-    db.x("INSERT INTO suggestions (chat_id,payload,created_at) VALUES (?,?,?)", chat_id,
-         json.dumps({"item": it, "reason": reason}, ensure_ascii=False), now_iso())
+def suggest(chat_id, it, reason, followup_id=None):
+    cur = db.x("INSERT INTO suggestions (chat_id,payload,created_at,followup_id) VALUES (?,?,?,?)", chat_id,
+               json.dumps({"item": it, "reason": reason}, ensure_ascii=False), now_iso(), followup_id)
+    return cur.lastrowid
+
+
+def suggest_meeting(meeting_id, reason):
+    meeting = db.ops.get("meeting", meeting_id)
+    if meeting:
+        suggest(meeting.get("chat_id"), {"type": "meeting_invitations", "meeting_id": meeting_id}, reason)
+
+
+meeting_service.suggest = suggest_meeting
 
 
 def describe(it):
@@ -286,6 +302,8 @@ def describe(it):
         return f'{it.get("task_id")} «{tk.get("title", "?")}»: ' + ", ".join(ch)
     if t == "meeting":
         return f'встреча «{it["title"]}» {(it.get("start") or "").replace("T", " ")}'
+    if t == "meeting_invitations":
+        return f'приглашения встречи {it.get("meeting_id")}'
     return f'{t}: {it.get("title")}'
 
 
@@ -315,14 +333,14 @@ async def auto_apply(chat_id, it, source, message_id=None, author_id=None):
             return "встреча отложена на проверку"
         if db.one("SELECT 1 FROM meetings WHERE title=? AND start=?", it["title"], it["start"]):
             return ""
-        desc = f'Участники: {", ".join(it.get("participants") or [])}\nИз чата: {chat_info(chat_id).get("title")}'
-        eid, url = await cal.create(it["title"], it["start"], it.get("end"), desc)
-        db.ops.create("meeting", {
+        meeting = await meeting_service.create({
             "title": it["title"], "start": it["start"], "end": it.get("end"), "chat_id": chat_id,
-            "participants": it.get("participants") or [], "calendar_event_id": eid, "calendar_url": url,
-            "dept": chat_info(chat_id).get("dept"),
+            "participants": it.get("participants") or [], "dept": chat_info(chat_id).get("dept"),
+            "delivery_chat_ids": [chat_id],
         }, actor_id=author_id, source=source)
-        return "встреча в календаре"
+        issues = [item for item in meeting.get("invitations") or [] if item.get("state") != "sent"]
+        suffix = "; есть пункты на разбор" if issues or meeting.get("calendar_error") else ""
+        return f'встреча {meeting["uid"]} сохранена{suffix}'
 
     if t == "event":
         return upsert_event(it, actor_id=author_id, source=source)
@@ -479,6 +497,8 @@ async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             text = path.read_text(encoding="utf-8", errors="ignore")
     if not text.strip():
         return await m.reply_text("Не нашёл текста для разбора.")
+    if ctx.args and re.fullmatch(r"M\d+", ctx.args[0].upper()):
+        return await process_followup(m, ctx.bot, ctx.args[0].upper(), text)
     res = await llm.planerka(text=text[:60000], depts=depts_str(), people=people_str(), projects=projects_str(),
                              events=events_str(), open_tasks=tasks_str(db.open_tasks()[:80]))
     results = []
@@ -497,6 +517,181 @@ async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if chat_info(m.chat_id)["kind"] != "heads":
         await m.reply_text(f"Разобрал, записано пунктов: {len(results)}.")
     await refresh_dashboard()
+
+
+# ---------- люди, встречи и фоллоу-апы ----------
+async def cmd_email(update: Update, ctx):
+    m = update.effective_message
+    if len(ctx.args) != 2 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", ctx.args[1]):
+        return await m.reply_text("Формат: /email @ivan ivan@example.ru")
+    person = person_by_handle(ctx.args[0])
+    if not person:
+        return await m.reply_text("Не знаю этого человека: пусть напишет что-нибудь в рабочем чате, затем повторите команду.")
+    db.ops.update("person", person["user_id"], {"email": ctx.args[1].lower()}, actor_id=m.from_user.id, source="command:email")
+    await m.reply_text(f'Email для {ctx.args[0]} сохранён. Он используется только для персональных календарных приглашений.')
+
+
+def meeting_line(meeting):
+    start = datetime.fromisoformat(meeting["start"]).astimezone(TZ).strftime("%d.%m %H:%M") if meeting.get("start") else "без даты"
+    health = {"neutral": "⚪", "yellow": "🟡", "red": "🔴", "green": "🟢"}.get(meeting.get("closure_state"), "⚪")
+    status = {"planned": "запланирована", "done": "завершена", "cancelled": "отменена"}.get(meeting["status"], meeting["status"])
+    return f'{health} {meeting["uid"]} · {meeting["title"]} — {start} · {status}'
+
+
+def meeting_result_text(meeting):
+    lines = [meeting_line(meeting)]
+    if meeting.get("calendar_error"):
+        lines.append("Календарь: " + meeting["calendar_error"])
+    else:
+        lines.append("Яндекс Календарь: событие создано")
+    invitations = meeting.get("invitations") or []
+    sent = [item["handle"] for item in invitations if item.get("state") == "sent"]
+    waiting = [f'{item["handle"]} ({item.get("error") or item["state"]})' for item in invitations if item.get("state") != "sent"]
+    lines.append("Приглашения отправлены: " + (", ".join(sent) if sent else "—"))
+    if waiting:
+        lines.append("Не отправлены: " + ", ".join(waiting))
+        lines.append("Дополните email командой /email и примените пункт из /review.")
+    return "\n".join(lines)
+
+
+def followup_recipients(meeting):
+    recipients = list(meeting.get("delivery_chat_ids") or [])
+    if meeting.get("chat_id") is not None:
+        recipients.append(meeting["chat_id"])
+    heads = chat_of_kind("heads")
+    if heads is not None:
+        recipients.append(heads)
+    return list(dict.fromkeys(recipients))
+
+
+async def cmd_meeting(update: Update, ctx):
+    m = update.effective_message
+    if not ctx.args:
+        return await m.reply_text("Создать: /meeting Планёрка 15.12 18:00 @ivan @anna\nПеренести: /meeting M101 20.12 19:00\nОтменить: /meeting M101 отменить")
+    first = ctx.args[0].upper()
+    if re.fullmatch(r"M\d+", first):
+        meeting = db.ops.get("meeting", first)
+        if not meeting:
+            return await m.reply_text("Встреча не найдена.")
+        change = " ".join(ctx.args[1:])
+        if change.lower().startswith(("чаты ", "доставка ")):
+            chat_ids = [int(value) for value in re.findall(r"-?\d+", change)]
+            if not chat_ids:
+                return await m.reply_text("Укажите хотя бы один chat_id, например: /meeting M101 чаты -1001234567890")
+            updated = db.ops.update("meeting", first, {"delivery_chat_ids": list(dict.fromkeys(chat_ids))},
+                                    actor_id=m.from_user.id, source="command:meeting", expected_version=meeting["version"])
+            return await m.reply_text(f'Чаты обязательной доставки для {first}: {", ".join(map(str, updated["delivery_chat_ids"]))}. '
+                                      "Чат самой встречи и чат руководителей также сохраняются.")
+        if "отмен" in change.lower():
+            return await request_confirmation(
+                m, "meeting_cancel", "meeting", first, {"status": "cancelled"}, meeting["version"],
+                f'Отменить встречу {first} «{meeting["title"]}» и отправить отмену приглашённым?',
+            )
+        parsed = parse_meeting_text(change, datetime.now(TZ), cal.default_minutes)
+        if parsed.get("error"):
+            return await m.reply_text(parsed["error"])
+        try:
+            updated = await meeting_service.reschedule(first, parsed["start"], parsed["end"], actor_id=m.from_user.id)
+        except Exception as exc:
+            return await m.reply_text(f"Не удалось перенести событие в календаре: {exc}")
+        await m.reply_text("Встреча перенесена.\n" + meeting_result_text(updated))
+        await refresh_dashboard()
+        return
+
+    text = " ".join(ctx.args) or (m.reply_to_message.text if m.reply_to_message else "")
+    parsed = parse_meeting_text(text, datetime.now(TZ), cal.default_minutes)
+    if parsed.get("error"):
+        return await m.reply_text(parsed["error"])
+    dept_match = re.search(r"#([A-Za-z0-9_-]+)", text)
+    dept = dept_match.group(1) if dept_match and dept_match.group(1) in DEPTS else chat_info(m.chat_id).get("dept")
+    parsed["title"] = re.sub(r"#[A-Za-z0-9_-]+", "", parsed["title"]).strip()
+    project = re.search(r"\bP\d+\b", text)
+    parsed.update({
+        "chat_id": m.chat_id, "dept": dept, "project_id": project.group(0) if project else None,
+        "delivery_chat_ids": [m.chat_id],
+    })
+    meeting = await meeting_service.create(parsed, actor_id=m.from_user.id)
+    await m.reply_text(meeting_result_text(meeting))
+    await refresh_dashboard()
+
+
+async def cmd_meetings(update: Update, ctx):
+    meeting_service.sync(mark_reminders=False)
+    filter_value = ctx.args[0].lower() if ctx.args else "upcoming"
+    rows = db.ops.list("meeting", limit=100)
+    now = datetime.now(TZ)
+    if filter_value in ("overdue", "red"):
+        rows = [item for item in rows if item.get("closure_state") == "red"]
+    elif filter_value in ("open", "yellow"):
+        rows = [item for item in rows if item.get("closure_state") in ("yellow", "red")]
+    elif filter_value != "all":
+        rows = [item for item in rows if item["status"] == "planned" and item.get("start") and datetime.fromisoformat(item["start"]).astimezone(TZ) >= now]
+    await update.effective_message.reply_text("\n".join(meeting_line(item) for item in rows[:40]) or "Встреч по этому фильтру нет.")
+
+
+async def process_followup(m, bot, meeting_id, text):
+    meeting = db.ops.get("meeting", meeting_id)
+    if not meeting:
+        return await m.reply_text("Встреча не найдена.")
+    if meeting["status"] == "cancelled":
+        return await m.reply_text("Встреча отменена: фоллоу-ап не требуется.")
+    followup = meeting_service.start_followup(meeting_id, text.strip(), followup_recipients(meeting), actor_id=m.from_user.id)
+    try:
+        res = await llm.planerka(text=text[:60000], depts=depts_str(), people=people_str(), projects=projects_str(),
+                                 events=events_str(), open_tasks=tasks_str(db.open_tasks()[:80]))
+    except Exception as exc:
+        log.exception("followup llm failed: %s", exc)
+        return await m.reply_text(f'Черновик {followup["id"]} сохранён, но автоматический разбор не удался. Повторите команду позже.')
+    results, decisions, tasks = [], [], []
+    pending_review = 0
+    for item in res.get("items", []):
+        confidence = item.get("confidence", 1)
+        if confidence < MIN_CONF:
+            continue
+        if confidence < REVIEW_CONF:
+            sid = suggest(m.chat_id, item, "не уверен в пункте фоллоу-апа", followup_id=followup["id"])
+            pending_review += 1
+            results.append(f'• {describe(item)} — на проверке S{sid}')
+            continue
+        result = await auto_apply(m.chat_id, item, source="followup", author_id=m.from_user.id)
+        if result:
+            results.append(f'• {describe(item)} — {result}')
+        task_match = re.search(r"Записал (T\d+)", result or "")
+        if task_match:
+            tasks.append(f'{task_match.group(1)} · {item["title"]}')
+        elif item.get("type") == "decision":
+            decisions.append(item["title"])
+    followup = meeting_service.finish_followup(followup["id"], decisions, tasks, pending_review, actor_id=m.from_user.id)
+    followup = await meeting_service.deliver(bot, followup["id"], actor_id=m.from_user.id)
+    state_ru = {"ready": "готов к доставке", "partial": "доставлен частично", "delivered": "доставлен", "error": "ошибка доставки"}
+    body = [f'Фоллоу-ап {followup["id"]} для {meeting_id}: {state_ru.get(followup["state"], followup["state"])}.']
+    body.extend(results or ["• Новых поручений и решений не найдено"])
+    failed = [item for item in followup.get("deliveries") or [] if item.get("state") != "delivered"]
+    if failed:
+        body.append("Не доставлено: " + ", ".join(f'{item["chat_id"]} ({item.get("error") or item["state"]})' for item in failed))
+    if pending_review:
+        body.append(f"На проверке: {pending_review}. Зелёный статус появится после разбора и всех доставок.")
+    await m.reply_text("\n".join(body)[:4000])
+    await refresh_dashboard()
+    return followup
+
+
+async def cmd_followup(update: Update, ctx):
+    m = update.effective_message
+    meeting_id = ctx.args[0].upper() if ctx.args and re.fullmatch(r"M\d+", ctx.args[0].upper()) else None
+    text_args = ctx.args[1:] if meeting_id else ctx.args
+    text = " ".join(text_args) or ((m.reply_to_message.text or m.reply_to_message.caption or "") if m.reply_to_message else "")
+    if not meeting_id:
+        candidates = db.q(
+            "SELECT uid FROM meetings WHERE chat_id=? AND status!='cancelled' ORDER BY end DESC LIMIT 2", m.chat_id,
+        )
+        if len(candidates) == 1:
+            meeting_id = candidates[0]["uid"]
+        else:
+            return await m.reply_text("Укажите встречу: /followup M101 итоги встречи")
+    if not text.strip():
+        return await m.reply_text(f"Добавьте итоги: /followup {meeting_id} Решили… Поручения…")
+    await process_followup(m, ctx.bot, meeting_id, text)
 
 
 # ---------- ручная постановка ----------
@@ -535,10 +730,12 @@ async def cmd_help(update: Update, ctx):
         "/done, /due, /owner, /status, /kind, /stream, /dept, /drop, /ok\n"
         "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
         "Направления: /newfield Название [код], /fields\n"
-        "Встречи и мероприятия: /planerka, /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
+        "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [overdue|all], /followup M101 итоги\n"
+        "Люди и итоги: /email @ivan ivan@example.ru, /planerka [M101] в ответ на сообщение\n"
+        "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
         "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
         "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
-        "Отчёты и настройка: /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
+        "Координация и настройка: /coordinator, /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
         "Все команды доступны всем участникам. Отмена требует подтверждения кнопкой.")
 
 
@@ -857,6 +1054,21 @@ async def handle_confirmation(update: Update, ctx):
         return await query.edit_message_text(
             f'Объект уже изменён: актуальная версия {current["version"]}. Проверьте его и повторите команду.'
         )
+    if pending["action"] == "meeting_cancel":
+        try:
+            updated, cancel_results = await meeting_service.cancel(object_id, actor_id=query.from_user.id)
+        except Exception as exc:
+            await query.answer("Отмена не выполнена", show_alert=True)
+            return await query.edit_message_text(f"Не удалось отменить событие в календаре: {exc}. Повторите после восстановления доступа.")
+        db.x("UPDATE confirmations SET state='done' WHERE token=?", token)
+        failed = [item for item in cancel_results if item.get("state") != "sent"]
+        await query.answer("Встреча отменена")
+        text = f'Встреча {object_id} отменена, событие удалено из календаря.'
+        if failed:
+            text += " Не всем участникам удалось отправить письмо об отмене: " + ", ".join(item["handle"] for item in failed)
+        await query.edit_message_text(text)
+        await refresh_dashboard()
+        return
     try:
         updated = db.ops.update(
             entity, object_id, json.loads(pending["payload"]), actor_id=query.from_user.id,
@@ -1053,9 +1265,15 @@ async def cmd_apply(update: Update, ctx, accept=True):
     res = "Отклонено."
     if accept:
         it = json.loads(s["payload"])["item"]
-        it["confidence"] = 1.0
-        res = await auto_apply(s["chat_id"], it, source="chat", author_id=m.from_user.id) or "Готово."
+        if it.get("type") == "meeting_invitations":
+            meeting = await meeting_service.retry_invitations(it["meeting_id"], actor_id=m.from_user.id)
+            res = meeting_result_text(meeting)
+        else:
+            it["confidence"] = 1.0
+            res = await auto_apply(s["chat_id"], it, source="chat", author_id=m.from_user.id) or "Готово."
     db.x("UPDATE suggestions SET state=? WHERE id=?", "done" if accept else "rejected", sid)
+    if s.get("followup_id"):
+        meeting_service.resolve_review(s["followup_id"], actor_id=m.from_user.id)
     await m.reply_text(res)
     await refresh_dashboard()
 
@@ -1096,6 +1314,57 @@ async def cmd_approve(update: Update, ctx):
 
 
 # ---------- регулярные задания ----------
+def coordinator_text():
+    meeting_service.sync(mark_reminders=False)
+    d0 = today()
+    overdue = [task for task in db.open_tasks() if task.get("due") and task["due"] < d0.isoformat()]
+    problematic = [m for m in db.ops.list("meeting", limit=200) if m.get("closure_state") in ("yellow", "red")]
+    week_end = datetime.now(TZ) + timedelta(days=7)
+    upcoming = [
+        m for m in db.ops.list("meeting", limit=200)
+        if m["status"] == "planned" and m.get("start") and datetime.now(TZ) <= datetime.fromisoformat(m["start"]).astimezone(TZ) <= week_end
+    ]
+    events = db.q(
+        "SELECT * FROM events WHERE date BETWEEN ? AND ? AND status NOT IN ('held','cancelled') ORDER BY date",
+        d0.isoformat(), (d0 + timedelta(days=30)).isoformat(),
+    )
+    lines = [f'Панель координатора · обновлено {datetime.now(TZ):%d.%m %H:%M}']
+    lines.append(f"\nПросроченные задачи ({len(overdue)}):")
+    lines += [f'• {task_line(task)}' for task in overdue[:15]] or ["• Нет"]
+    lines.append(f"\nВстречи без закрытого фоллоу-апа ({len(problematic)}):")
+    lines += [f'• {meeting_line(meeting)}' for meeting in problematic[:15]] or ["• Нет"]
+    lines.append(f"\nВстречи на 7 дней ({len(upcoming)}):")
+    lines += [f'• {meeting_line(meeting)}' for meeting in upcoming[:10]] or ["• Нет"]
+    lines.append(f"\nМероприятия на 30 дней ({len(events)}):")
+    lines += [f'• {event["title"]} — {fmt_date(event["date"])}' for event in events[:10]] or ["• Нет"]
+    return "\n".join(lines)
+
+
+async def cmd_coordinator(update: Update, ctx):
+    await update.effective_message.reply_text(coordinator_text()[:4000])
+
+
+async def meeting_watch(ctx: ContextTypes.DEFAULT_TYPE):
+    result = meeting_service.sync()
+    for meeting_id in result["reminders"]:
+        meeting = db.ops.get("meeting", meeting_id)
+        text = f'🟡 {meeting_id} «{meeting["title"]}» завершилась более 2 часов назад, но фоллоу-ап не закрыт. Внесите итоги: /followup {meeting_id} …'
+        recipients = [meeting.get("chat_id"), chat_of_kind("heads")]
+        delivered = False
+        for chat_id in dict.fromkeys(item for item in recipients if item is not None):
+            try:
+                await ctx.bot.send_message(chat_id, text)
+                delivered = True
+            except Exception as exc:
+                log.warning("meeting reminder to %s failed: %s", chat_id, exc)
+        if not delivered:
+            current = db.ops.get("meeting", meeting_id)
+            db.ops.update("meeting", meeting_id, {"followup_reminded_at": None}, source="scheduler:reminder_retry",
+                          expected_version=current["version"])
+    if result["changed"]:
+        await refresh_dashboard()
+
+
 def daily_text(d0=None):
     """Одно утреннее сообщение в чат руководителей: сроки, просрочки, циклы, мероприятия, проверка."""
     d0 = d0 or today()
@@ -1140,6 +1409,11 @@ def daily_text(d0=None):
     if ev_lines:
         lines.append("\nМероприятия:")
         lines += ev_lines
+    meeting_service.sync(mark_reminders=False)
+    problematic_meetings = [m for m in db.ops.list("meeting", limit=100) if m.get("closure_state") in ("yellow", "red")]
+    if problematic_meetings:
+        lines.append("\nВстречи без закрытого фоллоу-апа:")
+        lines += [f"  {meeting_line(meeting)}" for meeting in problematic_meetings[:10]]
     rv = review_text()
     if rv:
         lines.append("\n" + rv)
@@ -1227,8 +1501,9 @@ def main():
     logging.getLogger("httpx").setLevel(logging.WARNING)
     app = Application.builder().token(CFG["telegram_token"]).build()
     cmds = {"help": cmd_help, "start": cmd_help, "planerka": cmd_planerka, "newtask": cmd_newtask, "task": cmd_task,
-            "bind": cmd_bind, "role": cmd_role, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
+            "bind": cmd_bind, "role": cmd_role, "email": cmd_email, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
             "idea": cmd_idea, "ideas": cmd_ideas, "project": cmd_project, "projects": cmd_projects,
+            "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "coordinator": cmd_coordinator,
             "history": cmd_history, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
             "artifacts": cmd_artifacts, "review": cmd_review, "kr": cmd_kr, "dashboard": cmd_dashboard,
             "report": cmd_report, "approve": cmd_approve,
@@ -1243,6 +1518,7 @@ def main():
     j = app.job_queue
     s = CFG.get("schedule", {})
     j.run_repeating(process_batches, interval=60 * s.get("batch_minutes", 10), first=30)
+    j.run_repeating(meeting_watch, interval=60 * s.get("meeting_check_minutes", 5), first=45)
     j.run_repeating(refresh_dashboard, interval=60 * s.get("export_minutes", 30), first=60)
     j.run_daily(daily_reminders, time=time(s.get("reminder_hour", 10), 0, tzinfo=TZ))
     j.run_daily(weekly_digest, time=time(s.get("digest_hour", 10), 0, tzinfo=TZ), days=(s.get("digest_weekday", 1),))

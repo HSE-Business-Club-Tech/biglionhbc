@@ -1,60 +1,114 @@
-"""Google Календарь: создание событий через сервисный аккаунт.
+"""Яндекс Календарь через CalDAV.
 
-Календарь клуба нужно расшарить на e-mail сервисного аккаунта с правом «Вносить изменения в мероприятия».
-Приглашать участников по e-mail сервисный аккаунт без делегирования домена не может,
-поэтому участники пишутся в описание, а ссылка на событие уходит в чат.
+Историческое имя файла сохранено для совместимости импортов. Сетевое подключение
+создаётся только при вызове операции, поэтому тесты и локальный импорт не ходят в сеть.
+Приглашения участникам отправляет отдельный SMTP-модуль, а не CalDAV-сервер.
 """
 import asyncio
+import logging
 from datetime import datetime, timedelta
-
-from google.oauth2 import service_account
-from googleapiclient.discovery import build
-
-SCOPES = ["https://www.googleapis.com/auth/calendar"]
+from zoneinfo import ZoneInfo
 
 
 class Calendar:
     def __init__(self, cfg: dict, tz: str):
-        import logging, os
-        self.tz = tz
-        self.enabled = bool(cfg.get("calendar_id")) and os.path.exists(cfg.get("service_account_file", ""))
+        self.cfg = cfg or {}
+        self.tz = ZoneInfo(tz)
+        self.enabled = all(self.cfg.get(key) for key in ("url", "user", "password", "calendar"))
+        self.default_minutes = self.cfg.get("default_duration_min", 60)
         if not self.enabled:
-            logging.getLogger("clubbot").warning("Google Календарь не подключён: нет calendar_id или файла сервисного аккаунта")
-            return
-        creds = service_account.Credentials.from_service_account_file(cfg["service_account_file"], scopes=SCOPES)
-        self.api = build("calendar", "v3", credentials=creds, cache_discovery=False)
-        self.calendar_id = cfg["calendar_id"]
-        self.default_minutes = cfg.get("default_duration_min", 60)
+            logging.getLogger("clubbot").warning("Яндекс CalDAV не настроен: встречи сохраняются только локально")
 
-    def _create(self, title, start, end, description):
-        s = datetime.fromisoformat(start)
-        e = datetime.fromisoformat(end) if end else s + timedelta(minutes=self.default_minutes)
-        body = {
-            "summary": title,
-            "description": description,
-            "start": {"dateTime": s.isoformat(), "timeZone": self.tz},
-            "end": {"dateTime": e.isoformat(), "timeZone": self.tz},
-            "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 60}, {"method": "popup", "minutes": 15}]},
-        }
-        ev = self.api.events().insert(calendarId=self.calendar_id, body=body).execute()
-        return ev["id"], ev.get("htmlLink")
+    def _dt(self, value) -> datetime:
+        result = datetime.fromisoformat(value) if isinstance(value, str) else value
+        return result.replace(tzinfo=self.tz) if result.tzinfo is None else result.astimezone(self.tz)
 
-    async def create(self, title, start, end=None, description=""):
+    def _calendar(self):
+        import caldav
+
+        client = caldav.DAVClient(
+            url=self.cfg["url"], username=self.cfg["user"], password=self.cfg["password"],
+        )
+        calendars = client.principal().calendars()
+        wanted = self.cfg["calendar"].casefold()
+        for calendar in calendars:
+            if (calendar.name or "").casefold() == wanted:
+                return calendar
+        raise RuntimeError(f'Календарь «{self.cfg["calendar"]}» не найден в Яндекс-аккаунте.')
+
+    def _create(self, title, start, end, description, uid=None):
+        starts = self._dt(start)
+        ends = self._dt(end) if end else starts + timedelta(minutes=self.default_minutes)
+        event = self._calendar().save_event(
+            uid=uid, dtstart=starts, dtend=ends, summary=title, description=description or "",
+        )
+        return str(event.url), str(event.url)
+
+    async def create(self, title, start, end=None, description="", uid=None):
         if not self.enabled:
             return None, None
-        return await asyncio.to_thread(self._create, title, start, end, description)
+        return await asyncio.to_thread(self._create, title, start, end, description, uid)
+
+    def _event(self, event_id=None, uid=None):
+        import caldav
+
+        calendar = self._calendar()
+        if event_id:
+            event = caldav.Event(client=calendar.client, url=event_id, parent=calendar)
+            event.load()
+            return event
+        if uid:
+            return calendar.event_by_uid(uid)
+        raise ValueError("Для изменения события нужен URL или UID.")
+
+    def _update(self, event_id, uid, title, start, end, description):
+        event = self._event(event_id, uid)
+        starts = self._dt(start)
+        ends = self._dt(end) if end else starts + timedelta(minutes=self.default_minutes)
+        component = event.icalendar_component
+        component["SUMMARY"] = title
+        component["DESCRIPTION"] = description or ""
+        component["DTSTART"].dt = starts
+        component["DTEND"].dt = ends
+        event.save()
+        return str(event.url), str(event.url)
+
+    async def update(self, event_id, uid, title, start, end=None, description=""):
+        if not self.enabled:
+            return event_id, event_id
+        return await asyncio.to_thread(self._update, event_id, uid, title, start, end, description)
+
+    def _delete(self, event_id, uid):
+        self._event(event_id, uid).delete()
+
+    async def delete(self, event_id=None, uid=None):
+        if not self.enabled or not (event_id or uid):
+            return
+        await asyncio.to_thread(self._delete, event_id, uid)
+
+    @staticmethod
+    def _iso(value):
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return str(value)
 
     def _upcoming(self, days):
-        now = datetime.utcnow()
-        r = self.api.events().list(
-            calendarId=self.calendar_id, timeMin=now.isoformat() + "Z",
-            timeMax=(now + timedelta(days=days)).isoformat() + "Z", singleEvents=True, orderBy="startTime", maxResults=50,
-        ).execute()
-        return [
-            {"title": e.get("summary", ""), "start": e["start"].get("dateTime", e["start"].get("date")),
-             "end": e["end"].get("dateTime", e["end"].get("date")), "calendar_url": e.get("htmlLink")}
-            for e in r.get("items", [])
-        ]
+        now = datetime.now(self.tz)
+        events = self._calendar().date_search(start=now, end=now + timedelta(days=days), expand=False)
+        result = []
+        for event in events:
+            component = event.icalendar_component
+            starts = component.get("DTSTART")
+            ends = component.get("DTEND")
+            if not starts:
+                continue
+            result.append({
+                "title": str(component.get("SUMMARY", "")),
+                "start": self._iso(starts.dt),
+                "end": self._iso(ends.dt) if ends else None,
+                "calendar_url": str(event.url),
+            })
+        return sorted(result, key=lambda item: item["start"])
 
     async def upcoming(self, days=14):
         if not self.enabled:

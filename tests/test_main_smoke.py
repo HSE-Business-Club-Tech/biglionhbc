@@ -130,6 +130,33 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.main.db.ops.get("task", tid)["status"], "doing")
             self.assertEqual(self.main.db.ops.history("task", tid)[0]["actor_id"], 999)
 
+    async def test_email_and_meeting_commands_use_only_named_participant(self):
+        self.main.db.ops.create("person", {
+            "user_id": 4242, "username": "meetingivan", "name": "Иван", "email": None,
+        })
+        message = FakeMessage(999)
+        update, ctx = command(message, ["@meetingivan", "ivan@example.ru"])
+        await self.main.cmd_email(update, ctx)
+        self.assertEqual(self.main.db.ops.get("person", 4242)["email"], "ivan@example.ru")
+
+        calendar = SimpleNamespace(
+            enabled=True, default_minutes=60,
+            create=AsyncMock(return_value=("https://caldav.test/M101.ics", "https://caldav.test/M101.ics")),
+        )
+        mailer = SimpleNamespace(send=AsyncMock(return_value=[{
+            "handle": "@meetingivan", "email": "ivan@example.ru", "state": "sent", "error": None,
+        }]))
+        with patch.object(self.main.meeting_service, "calendar", calendar), \
+             patch.object(self.main.meeting_service, "mailer", mailer), \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            update, ctx = command(message, ["Планёрка", "15.12", "18:00", "@meetingivan"])
+            await self.main.cmd_meeting(update, ctx)
+        meeting = self.main.db.one("SELECT * FROM meetings WHERE title='Планёрка'")
+        self.assertEqual(meeting["participants"], '["@meetingivan"]')
+        self.assertEqual(calendar.create.await_count, 1)
+        recipients = mailer.send.await_args.args[1]
+        self.assertEqual([item["email"] for item in recipients], ["ivan@example.ru"])
+
     async def test_confirmation_checks_initiator_and_current_version(self):
         tid = self.main.db.add_task(title="Задача на отмену", actor_id=1)
         message = FakeMessage(10)

@@ -115,20 +115,25 @@ ENTITIES: dict[str, EntitySpec] = {
     "meeting": EntitySpec(
         table="meetings", id_field="uid", prefix="M", sequence_key="meeting_seq", fields=(
             "title", "start", "end", "chat_id", "participants", "calendar_event_id", "calendar_url", "dept",
-            "project_id", "status", "closure_state", "created_by", "updated_by",
+            "project_id", "status", "closure_state", "invitations", "delivery_chat_ids", "followup_reminded_at",
+            "calendar_error", "created_by", "updated_by",
         ),
-        required=("title",), defaults={"participants": [], "status": "planned", "closure_state": "neutral"},
-        json_fields=("participants",), choices={
+        required=("title",), defaults={
+            "participants": [], "status": "planned", "closure_state": "neutral", "invitations": [], "delivery_chat_ids": [],
+        },
+        json_fields=("participants", "invitations", "delivery_chat_ids"), choices={
             "status": ("planned", "done", "cancelled"), "closure_state": ("neutral", "yellow", "green", "red"),
         },
         order_by="start",
     ),
     "followup": EntitySpec(
         table="followups", prefix="F", fields=(
-            "meeting_id", "summary", "decisions", "tasks", "links", "recipients", "deliveries", "state", "author_user_id",
+            "meeting_id", "summary", "decisions", "tasks", "links", "recipients", "deliveries", "state",
+            "pending_review", "author_user_id",
         ),
         required=("meeting_id", "summary"), defaults={
             "decisions": [], "tasks": [], "links": [], "recipients": [], "deliveries": [], "state": "draft",
+            "pending_review": 0,
         },
         json_fields=("decisions", "tasks", "links", "recipients", "deliveries"),
         choices={"state": ("missing", "draft", "ready", "partial", "delivered", "error")},

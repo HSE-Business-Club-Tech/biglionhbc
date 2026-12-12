@@ -12,18 +12,12 @@ llm:                                      # любой OpenAI-совместим
   # OpenAI (только с зарубежного сервера): api_key: "sk-...", base_url: null, project: null, model: gpt-4.1-mini
   stt_model: whisper-1                    # расшифровка голосовых с планёрок
 
-google_calendar:
-  service_account_file: secrets/google-sa.json
-  calendar_id: ""                                # старый вариант; сейчас не используется
-  default_duration_min: 60
-
-# Доступы для следующего функционального этапа — перевода встреч на Яндекс.
-# Текущий bot/gcal.py их ещё не использует; секреты хранить только в config.yaml.
 caldav:
   url: https://caldav.yandex.ru
   user: "hsebusinessclubglobal@hsebusinessclub.ru"
   password: "пароль_приложения_CalDAV"
   calendar: "Бизнес-клуб ВШЭ · Большой Лев"
+  default_duration_min: 60
 
 smtp:
   host: smtp.yandex.ru
@@ -31,6 +25,11 @@ smtp:
   user: "hsebusinessclubglobal@hsebusinessclub.ru"
   password: "пароль_приложения_SMTP"
   from: "hsebusinessclubglobal@hsebusinessclub.ru"
+  from_name: "Бизнес-клуб ВШЭ · Большой Лев"
+
+meetings:
+  reminder_hours: 2                       # напоминание после окончания без закрытого фоллоу-апа
+  deadline_hours: 24                      # после этого срока незакрытая встреча становится красной
 
 min_confidence: 0.6                       # ниже — бот игнорирует
 review_confidence: 0.8                    # ниже — бот записывает задачу с пометкой «проверить»
@@ -46,6 +45,7 @@ process_unbound_chats: false              # обрабатывать тольк�
 schedule:
   batch_minutes: 10                       # как часто разбирать новые сообщения
   export_minutes: 30                      # как часто обновлять дашборд
+  meeting_check_minutes: 5                # напоминания и дедлайны фоллоу-апов встреч
   reminder_hour: 10
   digest_weekday: 1                       # 0=вс, 1=пн … — сводка утром в день планёрки
   digest_hour: 10

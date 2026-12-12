@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS followups (
   recipients TEXT NOT NULL DEFAULT '[]',
   deliveries TEXT NOT NULL DEFAULT '[]',
   state TEXT NOT NULL DEFAULT 'draft',
+  pending_review INTEGER NOT NULL DEFAULT 0,
   author_user_id INTEGER,
   created_at TEXT,
   updated_at TEXT,
@@ -256,8 +257,13 @@ COLUMN_MIGRATIONS = {
     },
     "meetings": {
         "uid": "TEXT", "dept": "TEXT", "project_id": "TEXT", "status": "TEXT DEFAULT 'planned'",
-        "closure_state": "TEXT DEFAULT 'neutral'", "created_by": "INTEGER", "updated_by": "INTEGER",
+        "closure_state": "TEXT DEFAULT 'neutral'", "invitations": "TEXT DEFAULT '[]'",
+        "delivery_chat_ids": "TEXT DEFAULT '[]'", "followup_reminded_at": "TEXT", "calendar_error": "TEXT",
+        "created_by": "INTEGER", "updated_by": "INTEGER",
         "created_at": "TEXT", "updated_at": "TEXT", "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+    "suggestions": {
+        "followup_id": "TEXT",
     },
     "events": {
         "created_by": "INTEGER", "updated_by": "INTEGER", "updated_at": "TEXT",
@@ -267,6 +273,11 @@ COLUMN_MIGRATIONS = {
         "object_type": "TEXT", "object_id": "TEXT", "source": "TEXT", "created_at": "TEXT",
         "updated_at": "TEXT", "version": "INTEGER NOT NULL DEFAULT 1",
     },
+}
+
+# Эти таблицы создаются в MODEL_SCHEMA, поэтому расширяем их после основного скрипта.
+MODEL_COLUMN_MIGRATIONS = {
+    "followups": {"pending_review": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 
@@ -291,11 +302,16 @@ class DB:
                 if name not in existing:
                     self.c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
         self.c.executescript(MODEL_SCHEMA)
+        for table, columns in MODEL_COLUMN_MIGRATIONS.items():
+            existing = {r["name"] for r in self.c.execute(f"PRAGMA table_info({table})")}
+            for name, declaration in columns.items():
+                if name not in existing:
+                    self.c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
         self.c.execute("UPDATE meetings SET uid='M'||id WHERE uid IS NULL")
         self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
         self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
         self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
-        self.c.execute("PRAGMA user_version=3")
+        self.c.execute("PRAGMA user_version=4")
         self.c.commit()
 
     @contextmanager
