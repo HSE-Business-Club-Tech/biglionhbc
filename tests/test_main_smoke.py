@@ -130,15 +130,11 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.main.db.ops.get("task", tid)["status"], "doing")
             self.assertEqual(self.main.db.ops.history("task", tid)[0]["actor_id"], 999)
 
-    async def test_email_and_meeting_commands_use_only_named_participant(self):
+    async def test_meeting_uses_profile_email_only_for_named_participant(self):
         self.main.db.ops.create("person", {
-            "user_id": 4242, "username": "meetingivan", "name": "Иван", "email": None,
+            "user_id": 4242, "username": "meetingivan", "name": "Иван", "email": "ivan@example.ru",
         })
         message = FakeMessage(999)
-        update, ctx = command(message, ["@meetingivan", "ivan@example.ru"])
-        await self.main.cmd_email(update, ctx)
-        self.assertEqual(self.main.db.ops.get("person", 4242)["email"], "ivan@example.ru")
-
         calendar = SimpleNamespace(
             enabled=True, default_minutes=60,
             create=AsyncMock(return_value=("https://caldav.test/M101.ics", "https://caldav.test/M101.ics")),

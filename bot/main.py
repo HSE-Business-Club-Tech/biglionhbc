@@ -520,17 +520,6 @@ async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------- люди, встречи и фоллоу-апы ----------
-async def cmd_email(update: Update, ctx):
-    m = update.effective_message
-    if len(ctx.args) != 2 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", ctx.args[1]):
-        return await m.reply_text("Формат: /email @ivan ivan@example.ru")
-    person = person_by_handle(ctx.args[0])
-    if not person:
-        return await m.reply_text("Не знаю этого человека: пусть напишет что-нибудь в рабочем чате, затем повторите команду.")
-    db.ops.update("person", person["user_id"], {"email": ctx.args[1].lower()}, actor_id=m.from_user.id, source="command:email")
-    await m.reply_text(f'Email для {ctx.args[0]} сохранён. Он используется только для персональных календарных приглашений.')
-
-
 def meeting_line(meeting):
     start = datetime.fromisoformat(meeting["start"]).astimezone(TZ).strftime("%d.%m %H:%M") if meeting.get("start") else "без даты"
     health = {"neutral": "⚪", "yellow": "🟡", "red": "🔴", "green": "🟢"}.get(meeting.get("closure_state"), "⚪")
@@ -550,7 +539,7 @@ def meeting_result_text(meeting):
     lines.append("Приглашения отправлены: " + (", ".join(sent) if sent else "—"))
     if waiting:
         lines.append("Не отправлены: " + ", ".join(waiting))
-        lines.append("Дополните email командой /email и примените пункт из /review.")
+        lines.append("Дополните email в карточке участника и примените пункт из /review.")
     return "\n".join(lines)
 
 
@@ -731,7 +720,7 @@ async def cmd_help(update: Update, ctx):
         "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
         "Направления: /newfield Название [код], /fields\n"
         "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [overdue|all], /followup M101 итоги\n"
-        "Люди и итоги: /email @ivan ivan@example.ru, /planerka [M101] в ответ на сообщение\n"
+        "Итоги: /planerka [M101] в ответ на сообщение\n"
         "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
         "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
         "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
@@ -1501,7 +1490,7 @@ def main():
     logging.getLogger("httpx").setLevel(logging.WARNING)
     app = Application.builder().token(CFG["telegram_token"]).build()
     cmds = {"help": cmd_help, "start": cmd_help, "planerka": cmd_planerka, "newtask": cmd_newtask, "task": cmd_task,
-            "bind": cmd_bind, "role": cmd_role, "email": cmd_email, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
+            "bind": cmd_bind, "role": cmd_role, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
             "idea": cmd_idea, "ideas": cmd_ideas, "project": cmd_project, "projects": cmd_projects,
             "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "coordinator": cmd_coordinator,
             "history": cmd_history, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,

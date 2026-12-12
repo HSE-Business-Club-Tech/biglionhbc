@@ -69,8 +69,9 @@ python -m unittest discover -s tests -v
 **Календарь и приглашения:** встречи создаются, изменяются, читаются и отменяются в Яндекс Календаре через
 CalDAV (`bot/gcal.py`). Каждому явно указанному участнику с email отправляется отдельное письмо с `.ics`
 (`METHOD:REQUEST` или `CANCEL`) через клубную Яндекс Почту по SMTP. Участники без email получают статус
-`missing_email`, а встреча попадает в `/review`; после `/email @user address` и `/apply` письмо уходит только
-недостающему участнику. Google-сервисный аккаунт не нужен.
+`missing_email`, а встреча попадает в `/review`. Email хранится в карточке участника и подставляется автоматически;
+после заполнения адреса и `/apply` письмо уходит только недостающему участнику. Отдельной команды для email нет.
+Google-сервисный аккаунт не нужен.
 
 `/meeting Планёрка 15.12 18:00 @ivan @anna` создаёт встречу, `/meeting M101 20.12 19:00` переносит её,
 `/meeting M101 отменить` запускает отмену с подтверждением. Обязательные чаты для итогов назначаются командой
@@ -134,7 +135,7 @@ docker compose exec bot python -c "import sqlite3; src=sqlite3.connect('/app/dat
 - История: `/history T1`, `/history I1`, `/history P1`, `/history field event`
 - Мероприятия: `/events`, `/event add Лекторий с Альфой 20.12 open`, `/event date E2 18.12`, `/event status E2 confirmed|held|cancelled`. Типы: `open`, `partner`, `forum`, `zk`, `trip`
 - Артефакты: `/artifact`, `/artifacts [dept]`
-- Люди и встречи: `/email @ivan address@example.com`, `/meeting`, `/meetings`, `/followup`, `/coordinator`
+- Встречи: `/meeting`, `/meetings`, `/followup`, `/coordinator`. Email участников хранится в их карточках.
 - Проверка и отчёты: `/review`, `/apply S1`, `/reject S1`, `/report [ГГГГ-ММ]`, `/approve ГГГГ-ММ`, `/kr KR2.4 15800`
 - `/planerka` — в ответ на итоги планёрки; `/planerka M101` — итоги конкретной встречи
 - `/dashboard`
