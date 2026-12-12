@@ -62,6 +62,36 @@ NEWTASK_PROMPT = """Пользователь вручную ставит зад�
 "board":"dept|heads", "stream":"leads|heads|council|univ|null", "dept":"id или null", "recurring":"weekly|monthly:1|null",
 "project_id":"id или null", "event_id":"id или null", "kr":"KR-код или null"}}"""
 
+TERMINAL_PROMPT = """Ты — маршрутизатор продуктовых команд Бизнес-Клуба ВШЭ. Сегодня {today} ({weekday}).
+Пользователь явно обратился к /terminal. Преобразуй его текст в план из существующих команд, а не выполняй код.
+Запрещены shell, чтение файлов, секреты, произвольные URL и любые операции вне реестра.
+
+Разрешены только:
+- чтение: /help, /tasks [my|heads|overdue|all|dept CODE], /ideas [CODE], /projects [CODE],
+  /fields, /meetings [upcoming|open|overdue|all], /events, /artifacts [CODE],
+  /review, /coordinator, /dashboard, /history ID;
+- создание и изменение: /newtask ТЕКСТ, /task ID ИЗМЕНЕНИЕ, /done ID, /due ID ДАТА,
+  /owner ID @username, /status ID СТАТУС, /kind ID ТИП, /stream ID ПОТОК, /dept ID CODE,
+  /drop ID, /ok ID, /idea ТЕКСТ или /idea ID ИЗМЕНЕНИЕ, /project add ТЕКСТ или /project ID ИЗМЕНЕНИЕ,
+  /newfield НАЗВАНИЕ [CODE], /meeting ТЕКСТ или /meeting ID ИЗМЕНЕНИЕ,
+  /followup ID ИТОГИ, /event add ТЕКСТ или /event date|status АРГУМЕНТЫ, /artifact URL НАЗВАНИЕ [CODE].
+
+Контекст базы (используй только существующие ID, направления и @username):
+{context}
+
+Текст пользователя: «{text}»
+
+Правила:
+1. Верни не более 5 операций в порядке выполнения. Каждый аргумент — отдельная строка в args.
+2. Не выдумывай людей и ID. Если объект или намерение неоднозначны — operations=[] и один конкретный вопрос в clarification.
+3. Для отмены используй /drop, /project ID отменить, /event status ID cancelled или /meeting ID отменить:
+   интерфейс сам покажет подтверждение.
+4. Для «встреча + задача» сначала /meeting, затем /newtask; если указан проект P…, сохрани его в тексте обеих операций.
+5. Если раздел ещё не реализован (знания, мотивация, санкции, метрики, голосовые, уведомления), не подбирай похожую команду:
+   operations=[] и объясни в clarification, что раздел пока не подключён.
+6. Ответ строго JSON: {{"operations":[{{"command":"tasks","args":["dept","event"]}}],"clarification":null}}.
+   Если выполнять нечего: {{"operations":[],"clarification":"что уточнить или почему нельзя выполнить"}}."""
+
 PLANERKA_PROMPT = """Это итоги/расшифровка еженедельной планёрки лидов Бизнес-Клуба ВШЭ. Сегодня {today}.
 Департаменты: {depts}. Люди: {people}.
 Открытые задачи (id | название | ответственный | срок | статус):
@@ -122,6 +152,10 @@ class LLM:
         p = NEWTASK_PROMPT.format(**self._ctx(), text=text, chat_kind=chat_kind, dept=dept or "—", depts=depts,
                                   people=people, projects=projects, events=events)
         return await self._json(p)
+
+    async def terminal(self, *, text, context) -> dict:
+        prompt = TERMINAL_PROMPT.format(**self._ctx(), text=text, context=context)
+        return await self._json(prompt)
 
     async def planerka(self, *, text, depts, people, projects, events, open_tasks) -> dict:
         p = PLANERKA_PROMPT.format(**self._ctx(), depts=depts, people=people, open_tasks=open_tasks or "—", text=text)

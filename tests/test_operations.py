@@ -127,7 +127,7 @@ class OperationsTest(unittest.TestCase):
         self.db = DB(self.path)
         self.db.seed(SEED)
         self.assertEqual(self.db.ops.get("direction", "event")["name"], "Мероприятия")
-        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 4)
+        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 5)
 
 
 class LegacyMigrationTest(unittest.TestCase):

@@ -20,6 +20,7 @@ import tempfile
 import uuid
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -37,6 +38,7 @@ from .meetings import MeetingService, latest_followup, parse_meeting_text
 from .metrics import dept_facts
 from .operations import ConflictError, ValidationError
 from .product import parse_idea_change, parse_new_text, parse_project_change, parse_task_change, project_health, slugify
+from .terminal import TerminalError, fallback_plan, forbidden, operation_text, validate_plan
 
 log = logging.getLogger("clubbot")
 ROOT = Path(__file__).resolve().parent.parent
@@ -171,6 +173,8 @@ async def notify_heads(bot, text):
 async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     m = update.effective_message
     if not m or m.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
+        return
+    if await handle_menu_text(m, ctx):
         return
     u = m.from_user
     if u and not u.is_bot:
@@ -714,19 +718,493 @@ async def cmd_newtask(update: Update, ctx):
 
 
 # ---------- команды ----------
-async def cmd_help(update: Update, ctx):
+class ReplyRecorder:
+    """Собирает ответы штатной команды, не скрывая её кнопки и параметры."""
+
+    def __init__(self, message, from_user=None):
+        self.message = message
+        self.from_user = from_user or message.from_user
+        self.replies = []
+
+    def __getattr__(self, name):
+        return getattr(self.message, name)
+
+    async def reply_text(self, text, **kwargs):
+        self.replies.append((text, kwargs))
+
+
+def terminal_handlers():
+    # Ссылки разрешаются во время вызова, после загрузки всего модуля.
+    return {
+        "help": cmd_help, "tasks": cmd_tasks, "newtask": cmd_newtask, "task": cmd_task,
+        "done": lambda u, c: cmd_set(u, c, "done"), "due": lambda u, c: cmd_set(u, c, "due"),
+        "owner": lambda u, c: cmd_set(u, c, "owner"), "status": lambda u, c: cmd_set(u, c, "status"),
+        "kind": lambda u, c: cmd_set(u, c, "kind"), "stream": lambda u, c: cmd_set(u, c, "stream"),
+        "dept": lambda u, c: cmd_set(u, c, "dept"), "drop": lambda u, c: cmd_set(u, c, "drop"),
+        "ok": lambda u, c: cmd_set(u, c, "ok"), "ideas": cmd_ideas, "idea": cmd_idea,
+        "projects": cmd_projects, "project": cmd_project, "fields": cmd_fields, "newfield": cmd_newfield,
+        "meetings": cmd_meetings, "meeting": cmd_meeting, "followup": cmd_followup,
+        "events": cmd_events, "event": cmd_event, "artifacts": cmd_artifacts, "artifact": cmd_artifact,
+        "review": cmd_review, "coordinator": cmd_coordinator, "dashboard": cmd_dashboard, "history": cmd_history,
+    }
+
+
+def terminal_preflight(command, args):
+    """Проверяет ссылки до выполнения цепочки, не дублируя прикладную логику."""
+    first = args[0].upper() if args else ""
+    if command in {"task", "done", "due", "owner", "status", "kind", "stream", "dept", "drop", "ok"}:
+        if not re.fullmatch(r"T\d+", first) or not db.ops.get("task", first):
+            return f"Задача {first or '—'} не найдена."
+    elif command == "idea" and re.fullmatch(r"I\d+", first) and not db.ops.get("idea", first):
+        return f"Идея {first} не найдена."
+    elif command == "project" and first != "ADD" and not db.ops.get("project", first):
+        return f"Проект {first or '—'} не найден."
+    elif command == "meeting" and re.fullmatch(r"M\d+", first) and not db.ops.get("meeting", first):
+        return f"Встреча {first} не найдена."
+    elif command == "followup" and (not re.fullmatch(r"M\d+", first) or not db.ops.get("meeting", first)):
+        return f"Встреча {first or '—'} не найдена."
+    elif command == "event" and len(args) >= 2 and args[0] in ("date", "status") and not db.ops.get("event", args[1].upper()):
+        return f"Мероприятие {args[1].upper()} не найдено."
+    elif command == "history":
+        try:
+            entity, object_id = history_target(args)
+        except (ValidationError, ValueError):
+            return "Неизвестный объект истории."
+        if not db.ops.get(entity, object_id):
+            return f"Объект {object_id} не найден."
+    if command == "tasks" and len(args) == 2:
+        if args[0] != "dept" or args[1] not in DEPTS:
+            return "Неизвестное направление. Используйте /fields."
+    if command in {"ideas", "projects", "artifacts"} and args and args[0] not in DEPTS:
+        return "Неизвестное направление. Используйте /fields."
+    return None
+
+
+def terminal_context():
+    meetings = db.ops.list("meeting", limit=80)
+    meeting_lines = [meeting_line(meeting) for meeting in meetings[:40]]
+    return (
+        f"Направления: {depts_str()}\nЛюди: {people_str()}\n"
+        f"Проекты: {projects_str()}\nМероприятия: {events_str()}\n"
+        f"Открытые задачи:\n{tasks_str(db.open_tasks()[:80]) or '—'}\n"
+        f"Встречи:\n" + ("\n".join(meeting_lines) or "—")
+    )[:24000]
+
+
+def save_terminal_run(message, text, operations, status, error=None):
+    route = json.dumps(operations, ensure_ascii=False)
+    cursor = db.x(
+        "INSERT INTO terminal_runs (chat_id,actor_id,original_text,route,status,error,created_at,finished_at) VALUES (?,?,?,?,?,?,?,?)",
+        message.chat_id, message.from_user.id, text, route, status, error, now_iso(), now_iso(),
+    )
+    return cursor.lastrowid
+
+
+def terminal_error_reply(text):
+    return text.startswith((
+        "Нет так", "Встреча не найдена", "Встреча отменена:", "Объект не найден", "Не понял",
+        "Формат", "Укажите", "Добавьте", "Нужно", "Такое", "Не удалось", "Некоррект", "Не знаю",
+        "Пример", "Департаменты:", "Номер предложения", "Задача уже изменена",
+    ))
+
+
+async def run_terminal_operations(message, ctx, operations):
+    completed = 0
+    for index, operation in enumerate(operations):
+        command, args = operation["command"], operation["args"]
+        route = operation_text(operation)
+        error = terminal_preflight(command, args)
+        replies = []
+        if not error:
+            recorder = ReplyRecorder(message)
+            try:
+                await terminal_handlers()[command](
+                    SimpleNamespace(effective_message=recorder), SimpleNamespace(args=args, bot=ctx.bot),
+                )
+                replies = recorder.replies
+                if replies and terminal_error_reply(replies[-1][0]):
+                    error = replies[-1][0].split("\n", 1)[0]
+            except Exception as exc:
+                log.exception("Terminal operation failed: %s", route)
+                error = str(exc)[:300] or exc.__class__.__name__
+        if error:
+            body = f"Остановлено на {route}: {error}\nВыполнено операций перед ошибкой: {completed}. Следующие операции не выполнялись."
+            if replies:
+                await message.reply_text(f"Маршрут: {route}\n\n{replies[-1][0]}"[:4000], **replies[-1][1])
+            await message.reply_text(body)
+            return "partial" if completed else "failed", error
+        completed += 1
+        if not replies:
+            replies = [("Готово.", {})]
+        for text, kwargs in replies:
+            await message.reply_text(f"Маршрут: {route}\n\n{text}"[:4000], **kwargs)
+    return "done", None
+
+
+async def cmd_terminal(update: Update, ctx):
+    message = update.effective_message
+    replied = message.reply_to_message
+    text = " ".join(ctx.args) or ((replied.text or replied.caption or "") if replied else "")
+    text = text.strip()
+    if not text:
+        return await message.reply_text(
+            "Напишите запрос после /terminal или /t, например:\n"
+            "• /terminal пришли актуальные задачи по ивенту\n"
+            "• /t перенеси T12 на 20 декабря и назначь @ivan\n"
+            "Можно также ответить /terminal на сообщение. Это продуктовый маршрутизатор, не системный shell.",
+            reply_markup=menu_home_keyboard(),
+        )
+    if forbidden(text):
+        error = "Запросы системного shell, файлов, секретов и произвольного кода не выполняются. Используйте продуктовые команды /help."
+        save_terminal_run(message, "[запрос со служебными данными скрыт]", [], "rejected", error)
+        return await message.reply_text(error)
+    operations = fallback_plan(text, DEPTS)
+    clarification = None
+    if not operations:
+        try:
+            plan = await llm.terminal(text=text, context=terminal_context())
+            operations = validate_plan(plan)
+            clarification = plan.get("clarification")
+        except (TerminalError, ValueError, TypeError) as exc:
+            save_terminal_run(message, text, [], "rejected", str(exc))
+            return await message.reply_text(f"Не удалось безопасно разобрать запрос: {exc}")
+        except Exception as exc:
+            log.exception("Terminal LLM failed: %s", exc)
+            save_terminal_run(message, text, [], "failed", "Маршрутизатор временно недоступен")
+            return await message.reply_text("Маршрутизатор временно недоступен. Повторите позже или используйте команду из /help.")
+    if not operations:
+        clarification = clarification or "Не понял, какую продуктовую операцию выполнить. Уточните объект и действие или откройте /help."
+        save_terminal_run(message, text, [], "clarification", clarification)
+        return await message.reply_text(str(clarification))
+    status, error = await run_terminal_operations(message, ctx, operations)
+    save_terminal_run(message, text, operations, status, error)
+
+
+HELP_TEXT = (
+    "Свободный ввод: /terminal запрос или коротко /t запрос. Например: /t пришли актуальные задачи по ивенту.\n"
+    "Кнопки: /menu — главное меню; /start открывает тот же экран.\n\n"
+    "Задачи: /newtask, /task T12 перенеси на 20.12 и назначь @ivan, "
+    "/tasks [my|heads|overdue|all|dept event], /done, /due, /owner, /status, /kind, /stream, /dept, /drop, /ok\n"
+    "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
+    "Направления: /newfield Название [код], /fields\n"
+    "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [open|overdue|all], /followup M101 итоги\n"
+    "Итоги: /planerka [M101] в ответ на сообщение\n"
+    "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
+    "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
+    "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
+    "Координация и настройка: /coordinator, /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
+    "Все команды доступны всем участникам. Отмена требует подтверждения кнопкой."
+)
+
+
+def menu_keyboard(rows):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(label, callback_data=data) for label, data in row] for row in rows
+    ])
+
+
+def menu_home_keyboard():
+    return menu_keyboard([
+        [("Терминал", "menu:ask:terminal"), ("Задачи", "menu:cat:tasks")],
+        [("Идеи и проекты", "menu:cat:ideas"), ("Встречи", "menu:cat:meetings")],
+        [("Мероприятия", "menu:cat:events"), ("Материалы", "menu:cat:materials")],
+        [("Координатор", "menu:cat:coordinator"), ("Ещё", "menu:cat:more")],
+        [("Дашборд", "menu:read:dashboard")],
+    ])
+
+
+def menu_nav(back=None):
+    row = []
+    if back:
+        row.append(("← Назад", back))
+    row.append(("Главное меню", "menu:home"))
+    return menu_keyboard([row])
+
+
+async def cmd_menu(update: Update, ctx):
     await update.effective_message.reply_text(
-        "Задачи: /newtask, /task T12 перенеси на 20.12 и назначь @ivan, /tasks [my|heads|event], "
-        "/done, /due, /owner, /status, /kind, /stream, /dept, /drop, /ok\n"
-        "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
-        "Направления: /newfield Название [код], /fields\n"
-        "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [overdue|all], /followup M101 итоги\n"
-        "Итоги: /planerka [M101] в ответ на сообщение\n"
-        "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
-        "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
-        "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
-        "Координация и настройка: /coordinator, /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
-        "Все команды доступны всем участникам. Отмена требует подтверждения кнопкой.")
+        "Главное меню «Большого Льва». Выберите раздел или напишите запрос через «Терминал».",
+        reply_markup=menu_home_keyboard(),
+    )
+
+
+async def cmd_help(update: Update, ctx):
+    await update.effective_message.reply_text(HELP_TEXT, reply_markup=menu_home_keyboard())
+
+
+MENU_PENDING = {}
+MENU_PAGE_SIZE = 8
+MENU_PROMPTS = {
+    "terminal": ("Введите запрос свободным текстом. Например: «пришли актуальные задачи по ивенту».", []),
+    "newtask": ("Опишите новую задачу: что сделать, @исполнитель, срок и #направление.", []),
+    "idea": ("Напишите текст идеи и при необходимости #направление.", []),
+    "project": ("Напишите название проекта, #направление, срок и @ответственный.", ["add"]),
+    "meeting": ("Укажите встречу: название, дату, время и @участников.", []),
+    "followup": ("Внесите итоги в формате: M101 Решили… Поручили…", []),
+    "event": ("Укажите название мероприятия, дату и тип: open, partner, forum, zk или trip.", ["add"]),
+    "artifact": ("Отправьте ссылку, название материала и при необходимости код направления.", []),
+    "newfield": ("Напишите название нового направления и необязательный код латиницей.", []),
+}
+
+
+def menu_category(category):
+    categories = {
+        "tasks": ("Задачи", [
+            [("Мои задачи", "menu:tasks:my:0"), ("Все задачи", "menu:tasks:all:0")],
+            [("Просроченные", "menu:tasks:overdue:0"), ("Доска руководства", "menu:tasks:heads:0")],
+            [("Новая задача", "menu:ask:newtask")],
+        ]),
+        "ideas": ("Идеи и проекты", [
+            [("Доска идей", "menu:list:ideas:0"), ("Активные проекты", "menu:list:projects:0")],
+            [("Добавить идею", "menu:ask:idea"), ("Новый проект", "menu:ask:project")],
+        ]),
+        "meetings": ("Встречи", [
+            [("Ближайшие", "menu:list:meetings:0"), ("Без закрытых итогов", "menu:read:meetings_open")],
+            [("Создать встречу", "menu:ask:meeting"), ("Внести итоги", "menu:ask:followup")],
+        ]),
+        "events": ("Мероприятия", [
+            [("Список и подготовка", "menu:list:events:0")],
+            [("Новое мероприятие", "menu:ask:event")],
+        ]),
+        "materials": ("Материалы и направления", [
+            [("Артефакты", "menu:list:artifacts:0"), ("Добавить артефакт", "menu:ask:artifact")],
+            [("Направления", "menu:list:fields:0"), ("Новое направление", "menu:ask:newfield")],
+        ]),
+        "coordinator": ("Координатор", [
+            [("Панель координатора", "menu:read:coordinator")],
+            [("Предложения на проверке", "menu:read:review")],
+        ]),
+        "more": ("Ещё", [
+            [("Справка по командам", "menu:read:help"), ("Пользователи", "menu:read:users")],
+            [("История объекта", "menu:read:history_hint"), ("Дашборд", "menu:read:dashboard")],
+        ]),
+    }
+    if category not in categories:
+        return None
+    title, rows = categories[category]
+    rows = rows + [[("Главное меню", "menu:home")]]
+    return title + ". Выберите действие:", menu_keyboard(rows)
+
+
+def menu_page_nav(prefix, page, total, back):
+    pages = max(1, (total + MENU_PAGE_SIZE - 1) // MENU_PAGE_SIZE)
+    row = []
+    if page > 0:
+        row.append(("←", f"{prefix}:{page - 1}"))
+    if page + 1 < pages:
+        row.append(("→", f"{prefix}:{page + 1}"))
+    rows = [row] if row else []
+    rows.append([("Назад", back), ("Главное меню", "menu:home")])
+    return menu_keyboard(rows)
+
+
+def menu_task_rows(filter_value, user_id):
+    if filter_value == "my":
+        return db.q("SELECT * FROM tasks WHERE status NOT IN ('done','cancelled') AND owner_user_id=? ORDER BY due", user_id)
+    if filter_value == "heads":
+        return db.open_tasks(board="heads")
+    if filter_value == "overdue":
+        return [task for task in db.open_tasks() if task.get("due") and task["due"] < today().isoformat()]
+    return db.open_tasks()
+
+
+def menu_task_text(task, notice=None):
+    lines = [
+        f'{task["id"]} · {task["title"]}',
+        f'Статус: {STATUS_RU.get(task["status"], task["status"])}',
+        f'Ответственный: {task.get("owner") or "не назначен"}',
+        f'Срок: {fmt_date(task.get("due"))}',
+        f'Направление: {DEPTS.get(task.get("dept"), "не выбрано")}',
+        f'Тип: {KINDS.get(task.get("kind"), task.get("kind"))}',
+    ]
+    if task.get("project_id"):
+        lines.append("Проект: " + task["project_id"])
+    if notice:
+        lines.insert(0, notice)
+    lines.append("Выберите новый статус или вернитесь к списку:")
+    return "\n".join(lines)
+
+
+def menu_task_markup(task, filter_value, page):
+    statuses = [("backlog", "Бэклог"), ("todo", "К работе"), ("doing", "В работе"),
+                ("review", "На проверке"), ("done", "Готово")]
+    rows = []
+    for index in range(0, len(statuses), 2):
+        row = []
+        for status, label in statuses[index:index + 2]:
+            if status != task["status"]:
+                row.append((label, f'menu:status:{task["id"]}:{task["version"]}:{status}:{filter_value}:{page}'))
+        if row:
+            rows.append(row)
+    rows.append([("← К списку", f"menu:tasks:{filter_value}:{page}"), ("Главное меню", "menu:home")])
+    return menu_keyboard(rows)
+
+
+async def menu_show_task(query, task_id, filter_value, page, notice=None):
+    task = db.ops.get("task", task_id)
+    if not task:
+        return await query.edit_message_text("Задача не найдена.", reply_markup=menu_nav("menu:cat:tasks"))
+    await query.edit_message_text(
+        menu_task_text(task, notice), reply_markup=menu_task_markup(task, filter_value, page),
+    )
+
+
+async def menu_tasks(query, filter_value, page):
+    rows = menu_task_rows(filter_value, query.from_user.id)
+    start = page * MENU_PAGE_SIZE
+    current = rows[start:start + MENU_PAGE_SIZE]
+    labels = {"my": "Мои задачи", "heads": "Доска руководства", "overdue": "Просроченные", "all": "Все открытые задачи"}
+    text = f'{labels.get(filter_value, "Задачи")} · {len(rows)}'
+    if current:
+        text += "\nНажмите на задачу, чтобы открыть карточку и изменить статус."
+    else:
+        text += "\nЗдесь пока пусто."
+    buttons = [[(f'{task["id"]} · {task["title"][:48]}', f'menu:task:{task["id"]}:{filter_value}:{page}')] for task in current]
+    navigation = menu_page_nav(f"menu:tasks:{filter_value}", page, len(rows), "menu:cat:tasks").inline_keyboard
+    await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(buttons + list(navigation)))
+
+
+def menu_generic_list(kind):
+    if kind == "ideas":
+        return "Доска идей", [idea_line(item) for item in db.ops.list("idea", limit=100)]
+    if kind == "projects":
+        rows = [item for item in db.ops.list("project", limit=100) if item["status"] not in ("done", "cancelled")]
+        return "Активные проекты", [project_line(item) for item in rows]
+    if kind == "meetings":
+        meeting_service.sync(mark_reminders=False)
+        now = datetime.now(TZ)
+        rows = [item for item in db.ops.list("meeting", limit=100)
+                if item["status"] == "planned" and item.get("start") and datetime.fromisoformat(item["start"]).astimezone(TZ) >= now]
+        return "Ближайшие встречи", [meeting_line(item) for item in rows]
+    if kind == "events":
+        rows = db.q("SELECT * FROM events WHERE status!='cancelled' ORDER BY COALESCE(date,month||'-28','9999')")
+        lines = []
+        for event in rows:
+            prep = db.q("SELECT status FROM tasks WHERE event_id=? AND status!='cancelled'", event["id"])
+            done = sum(1 for task in prep if task["status"] == "done")
+            lines.append(f'{event["id"]} · {event["title"]} — {fmt_date(event["date"]) if event["date"] else event["month"] or "дата не задана"} · подготовка {done}/{len(prep)}')
+        return "Мероприятия", lines
+    if kind == "artifacts":
+        rows = db.q("SELECT * FROM artifacts ORDER BY added_at DESC LIMIT 100")
+        return "Артефакты", [f'{item["kind"]}: {item["title"]} — {item["url"]}' for item in rows]
+    if kind == "fields":
+        rows = db.ops.list("direction", limit=100)
+        return "Направления", [f'{item["code"]} · {item["name"]}' + (" · архив" if item["state"] == "archive" else "") for item in rows]
+    return None
+
+
+async def menu_list(query, kind, page):
+    result = menu_generic_list(kind)
+    if not result:
+        return await query.edit_message_text("Раздел не найден.", reply_markup=menu_home_keyboard())
+    title, lines = result
+    start = page * MENU_PAGE_SIZE
+    current = lines[start:start + MENU_PAGE_SIZE]
+    text = f"{title} · {len(lines)}\n\n" + ("\n".join(current) or "Пока пусто.")
+    back = "menu:cat:materials" if kind in ("artifacts", "fields") else ("menu:cat:events" if kind == "events" else "menu:cat:ideas")
+    if kind == "meetings":
+        back = "menu:cat:meetings"
+    await query.edit_message_text(
+        text[:4000], reply_markup=menu_page_nav(f"menu:list:{kind}", page, len(lines), back),
+    )
+
+
+async def menu_read(query, ctx, action):
+    command = {"meetings_open": "meetings", "history_hint": "help"}.get(action, action)
+    if action == "users":
+        text = "Карточки участников редактируются в дашборде, вкладка «Пользователи». Там можно указать email, роль, направления, контакты и примечания. Отдельной команды /email нет."
+        return await query.edit_message_text(text, reply_markup=menu_nav("menu:cat:more"))
+    if action == "history_hint":
+        text = "Чтобы посмотреть историю, отправьте /history T12, /history I4, /history P2 или /history field event."
+        return await query.edit_message_text(text, reply_markup=menu_nav("menu:cat:more"))
+    args = ["open"] if action == "meetings_open" else []
+    recorder = ReplyRecorder(query.message, from_user=query.from_user)
+    await terminal_handlers()[command](
+        SimpleNamespace(effective_message=recorder), SimpleNamespace(args=args, bot=ctx.bot),
+    )
+    text = "\n\n".join(item[0] for item in recorder.replies) or "Пока пусто."
+    back = "menu:cat:meetings" if action == "meetings_open" else ("menu:cat:coordinator" if action in ("coordinator", "review") else "menu:cat:more")
+    await query.edit_message_text(text[:4000], reply_markup=menu_nav(back), disable_web_page_preview=True)
+
+
+async def handle_menu(update: Update, ctx):
+    query = update.callback_query
+    data = query.data or ""
+    await query.answer()
+    if data == "menu:home":
+        MENU_PENDING.pop((query.message.chat_id, query.from_user.id), None)
+        return await query.edit_message_text(
+            "Главное меню «Большого Льва». Выберите раздел или напишите запрос через «Терминал».",
+            reply_markup=menu_home_keyboard(),
+        )
+    if data == "menu:cancel":
+        MENU_PENDING.pop((query.message.chat_id, query.from_user.id), None)
+        return await query.edit_message_text("Ввод отменён.", reply_markup=menu_home_keyboard())
+    parts = data.split(":")
+    if len(parts) == 3 and parts[1] == "cat":
+        result = menu_category(parts[2])
+        if result:
+            return await query.edit_message_text(result[0], reply_markup=result[1])
+    if len(parts) == 3 and parts[1] == "ask" and parts[2] in MENU_PROMPTS:
+        action = parts[2]
+        MENU_PENDING[(query.message.chat_id, query.from_user.id)] = action
+        prompt = MENU_PROMPTS[action][0] + "\nСледующее сообщение будет обработано как это действие. Кнопка «Отмена» очищает ввод."
+        return await query.edit_message_text(prompt, reply_markup=menu_keyboard([[("Отмена", "menu:cancel"), ("Главное меню", "menu:home")]]))
+    if len(parts) == 4 and parts[1] == "tasks":
+        return await menu_tasks(query, parts[2], max(0, int(parts[3])))
+    if len(parts) == 5 and parts[1] == "task":
+        return await menu_show_task(query, parts[2].upper(), parts[3], max(0, int(parts[4])))
+    if len(parts) == 7 and parts[1] == "status":
+        task_id, version, status = parts[2].upper(), int(parts[3]), parts[4]
+        task = db.ops.get("task", task_id)
+        if not task:
+            return await query.edit_message_text("Задача не найдена.", reply_markup=menu_nav("menu:cat:tasks"))
+        if task["version"] != version:
+            return await menu_show_task(query, task_id, parts[5], int(parts[6]), "Карточка уже изменена. Показано актуальное состояние; повторите действие при необходимости.")
+        if status not in STATUS_RU or status == "cancelled":
+            return await menu_show_task(query, task_id, parts[5], int(parts[6]), "Этот статус недоступен кнопкой. Для отмены используйте /drop с подтверждением.")
+        if status != task["status"]:
+            try:
+                db.update_task(task_id, actor_id=query.from_user.id, source="menu:status", expected_version=version, status=status)
+            except ConflictError:
+                return await menu_show_task(query, task_id, parts[5], int(parts[6]), "Карточка уже изменена. Повторите действие с актуальной версии.")
+            if status == "done":
+                spawn_next_recurring(task_id, actor_id=query.from_user.id)
+            await refresh_dashboard()
+        return await menu_show_task(query, task_id, parts[5], int(parts[6]), "Статус обновлён.")
+    if len(parts) == 4 and parts[1] == "list":
+        return await menu_list(query, parts[2], max(0, int(parts[3])))
+    if len(parts) == 3 and parts[1] == "read":
+        return await menu_read(query, ctx, parts[2])
+    return await query.edit_message_text("Эта кнопка устарела. Откройте главное меню.", reply_markup=menu_home_keyboard())
+
+
+async def handle_menu_text(message, ctx):
+    action = MENU_PENDING.get((message.chat_id, message.from_user.id))
+    if not action or not message.text:
+        return False
+    if message.text.strip().casefold() in ("отмена", "cancel"):
+        MENU_PENDING.pop((message.chat_id, message.from_user.id), None)
+        await message.reply_text("Ввод отменён.", reply_markup=menu_home_keyboard())
+        return True
+    MENU_PENDING.pop((message.chat_id, message.from_user.id), None)
+    args = MENU_PROMPTS[action][1] + message.text.split()
+    if action == "terminal":
+        await cmd_terminal(SimpleNamespace(effective_message=message), SimpleNamespace(args=args, bot=ctx.bot))
+    else:
+        await terminal_handlers()[action](
+            SimpleNamespace(effective_message=message), SimpleNamespace(args=args, bot=ctx.bot),
+        )
+    return True
+
+
+async def on_private_message(update: Update, ctx):
+    if await handle_menu_text(update.effective_message, ctx):
+        return
+    await update.effective_message.reply_text(
+        "Для свободного запроса используйте /terminal или выберите действие в меню.",
+        reply_markup=menu_home_keyboard(),
+    )
 
 
 async def cmd_bind(update: Update, ctx):
@@ -891,12 +1369,18 @@ async def cmd_tasks(update: Update, ctx):
     m = update.effective_message
     info = chat_info(m.chat_id)
     arg = ctx.args[0] if ctx.args else ""
-    if arg == "my":
+    if ctx.args[:1] == ["dept"] and len(ctx.args) == 2:
+        arg = ctx.args[1]
+    if arg == "my" or (not arg and m.chat.type == ChatType.PRIVATE):
         ts = db.q("SELECT * FROM tasks WHERE status NOT IN ('done','cancelled') AND owner_user_id=? ORDER BY due", m.from_user.id)
     elif arg == "heads" or (info["kind"] == "heads" and not arg):
         ts = db.open_tasks(board="heads")
+    elif arg == "all":
+        ts = db.open_tasks()
     else:
         ts = db.open_tasks(arg if arg in DEPTS else info.get("dept"))
+    if arg == "overdue":
+        ts = [task for task in db.open_tasks() if task.get("due") and task["due"] < today().isoformat()]
     if not ts:
         return await m.reply_text("Открытых задач нет.")
     lines = [f'{t["id"]} · {t["title"]} — {t["owner"] or "без ответственного"}, {fmt_date(t["due"])}, {STATUS_RU[t["status"]]}' for t in ts[:40]]
@@ -1490,7 +1974,8 @@ def main():
     # URL Telegram API содержит токен: не писать HTTP-запросы в логи.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     app = Application.builder().token(CFG["telegram_token"]).build()
-    cmds = {"help": cmd_help, "start": cmd_help, "planerka": cmd_planerka, "newtask": cmd_newtask, "task": cmd_task,
+    cmds = {"help": cmd_help, "start": cmd_menu, "menu": cmd_menu, "terminal": cmd_terminal, "t": cmd_terminal,
+            "planerka": cmd_planerka, "newtask": cmd_newtask, "task": cmd_task,
             "bind": cmd_bind, "role": cmd_role, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
             "idea": cmd_idea, "ideas": cmd_ideas, "project": cmd_project, "projects": cmd_projects,
             "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "coordinator": cmd_coordinator,
@@ -1503,6 +1988,8 @@ def main():
     for name, fn in cmds.items():
         app.add_handler(CommandHandler(name, fn))
     app.add_handler(CallbackQueryHandler(handle_confirmation, pattern=r"^confirm:"))
+    app.add_handler(CallbackQueryHandler(handle_menu, pattern=r"^menu:"))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, on_private_message))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, on_message))
 
     j = app.job_queue

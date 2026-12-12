@@ -220,6 +220,18 @@ CREATE TABLE IF NOT EXISTS confirmations (
   state TEXT NOT NULL DEFAULT 'open',
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS terminal_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL,
+  actor_id INTEGER NOT NULL,
+  original_text TEXT NOT NULL,
+  route TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_terminal_runs_actor ON terminal_runs(actor_id, id);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entity_type TEXT NOT NULL,
@@ -311,7 +323,7 @@ class DB:
         self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
         self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
         self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
-        self.c.execute("PRAGMA user_version=4")
+        self.c.execute("PRAGMA user_version=5")
         self.c.commit()
 
     @contextmanager

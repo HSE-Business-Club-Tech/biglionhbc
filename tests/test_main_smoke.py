@@ -16,12 +16,14 @@ class FakeUser:
 
 
 class FakeMessage:
-    def __init__(self, user_id):
+    def __init__(self, user_id, text=""):
         self.from_user = FakeUser(user_id)
         self.chat_id = -999
         self.message_id = 1
         self.chat = SimpleNamespace(title="Тестовый чат", type="private")
         self.reply_to_message = None
+        self.text = text
+        self.caption = None
         self.replies = []
 
     async def reply_text(self, text, **kwargs):
@@ -32,18 +34,21 @@ class FakeQuery:
     def __init__(self, data, user_id):
         self.data = data
         self.from_user = FakeUser(user_id)
+        self.message = FakeMessage(user_id)
         self.answers = []
         self.edits = []
+        self.edit_kwargs = []
 
     async def answer(self, text=None, show_alert=False):
         self.answers.append((text, show_alert))
 
-    async def edit_message_text(self, text):
+    async def edit_message_text(self, text, **kwargs):
         self.edits.append(text)
+        self.edit_kwargs.append(kwargs)
 
 
 def command(message, args):
-    return SimpleNamespace(effective_message=message), SimpleNamespace(args=args)
+    return SimpleNamespace(effective_message=message), SimpleNamespace(args=args, bot=AsyncMock())
 
 
 class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
@@ -184,6 +189,167 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
             await self.main.handle_confirmation(SimpleNamespace(callback_query=confirmed), SimpleNamespace())
         self.assertEqual(self.main.db.ops.get("task", second)["status"], "cancelled")
         self.assertEqual(self.main.db.ops.history("task", second)[0]["source"], "confirm:task_update")
+
+    def setUp(self):
+        self.main.MENU_PENDING.clear()
+
+    async def test_terminal_read_uses_existing_handler_without_llm_or_writes(self):
+        tid = self.main.db.add_task(title="Задача для чтения через терминал", dept="event", actor_id=1)
+        message = FakeMessage(700)
+        before = self.main.db.one("SELECT COUNT(*) n FROM tasks")["n"]
+        update, ctx = command(message, ["пришли", "актуальные", "задачи", "по", "ивенту"])
+        with patch.object(self.main.llm, "terminal", new=AsyncMock()) as terminal_llm:
+            await self.main.cmd_terminal(update, ctx)
+        self.assertEqual(terminal_llm.await_count, 0)
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM tasks")["n"], before)
+        body = "\n".join(item[0] for item in message.replies)
+        self.assertIn("Маршрут: /tasks dept event", body)
+        self.assertIn(tid, body)
+        run = self.main.db.one("SELECT * FROM terminal_runs WHERE original_text=?", "пришли актуальные задачи по ивенту")
+        self.assertEqual(run["status"], "done")
+
+    async def test_terminal_llm_plan_updates_task_through_product_handler(self):
+        tid = self.main.db.add_task(title="Задача для изменения через терминал", actor_id=1)
+        message = FakeMessage(701)
+        update, ctx = command(message, ["переведи", tid, "в", "работу"])
+        plan = {"operations": [{"command": "task", "args": [tid, "в", "работе"]}], "clarification": None}
+        with patch.object(self.main.llm, "terminal", new=AsyncMock(return_value=plan)), \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_terminal(update, ctx)
+        self.assertEqual(self.main.db.ops.get("task", tid)["status"], "doing")
+        self.assertEqual(self.main.db.ops.history("task", tid)[0]["source"], "command:task")
+        self.assertIn(f"Маршрут: /task {tid}", message.replies[-1][0])
+
+    async def test_terminal_chain_stops_after_error_and_keeps_completed_operations(self):
+        tid = self.main.db.add_task(title="Задача для ошибки в цепочке", actor_id=1)
+        message = FakeMessage(702)
+        original = "выполни три операции цепочки"
+        plan = {"operations": [
+            {"command": "idea", "args": ["Первая", "идея", "цепочки", "#event"]},
+            {"command": "task", "args": [tid, "непонятное", "изменение"]},
+            {"command": "idea", "args": ["Третья", "идея", "цепочки", "#event"]},
+        ], "clarification": None}
+        update, ctx = command(message, original.split())
+        with patch.object(self.main.llm, "terminal", new=AsyncMock(return_value=plan)), \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_terminal(update, ctx)
+        ideas = [item["text"] for item in self.main.db.ops.list("idea", limit=1000)]
+        self.assertIn("Первая идея цепочки", ideas)
+        self.assertNotIn("Третья идея цепочки", ideas)
+        body = "\n".join(item[0] for item in message.replies)
+        self.assertIn("Выполнено операций перед ошибкой: 1", body)
+        run = self.main.db.one("SELECT * FROM terminal_runs WHERE original_text=?", original)
+        self.assertEqual(run["status"], "partial")
+
+    async def test_terminal_meeting_and_task_chain_preserves_project_link(self):
+        project = self.main.db.ops.create("project", {"title": "Проект цепочки встречи"}, actor_id=1)
+        self.main.db.ops.create("person", {
+            "user_id": 4243, "username": "chainivan", "name": "Иван Цепочка", "email": "chain@example.ru",
+        })
+        meeting_args = ["Синк", project["id"], "15.12", "18:00", "@chainivan"]
+        task_args = ["Подготовить", "протокол", project["id"], "#event"]
+        plan = {"operations": [
+            {"command": "meeting", "args": meeting_args},
+            {"command": "newtask", "args": task_args},
+        ], "clarification": None}
+        newtask_result = {
+            "title": "Подготовить протокол", "project_id": project["id"], "dept": "event",
+            "kind": "ops", "board": "dept",
+        }
+        calendar = SimpleNamespace(
+            enabled=True, default_minutes=60,
+            create=AsyncMock(return_value=("https://caldav.test/chain.ics", "https://caldav.test/chain.ics")),
+        )
+        mailer = SimpleNamespace(send=AsyncMock(return_value=[{
+            "handle": "@chainivan", "email": "chain@example.ru", "state": "sent", "error": None,
+        }]))
+        message = FakeMessage(703)
+        update, ctx = command(message, ["создай", "встречу", "и", "задачу", "по", project["id"]])
+        with patch.object(self.main.llm, "terminal", new=AsyncMock(return_value=plan)), \
+             patch.object(self.main.llm, "newtask", new=AsyncMock(return_value=newtask_result)), \
+             patch.object(self.main.meeting_service, "calendar", calendar), \
+             patch.object(self.main.meeting_service, "mailer", mailer), \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_terminal(update, ctx)
+        meeting = self.main.db.one("SELECT * FROM meetings WHERE title LIKE 'Синк%' ORDER BY created_at DESC LIMIT 1")
+        task = self.main.db.one("SELECT * FROM tasks WHERE title='Подготовить протокол'")
+        self.assertEqual(meeting["project_id"], project["id"])
+        self.assertEqual(task["project_id"], project["id"])
+        self.assertEqual(calendar.create.await_count, 1)
+        self.assertEqual(mailer.send.await_count, 1)
+        routes = "\n".join(item[0] for item in message.replies)
+        self.assertLess(routes.index("Маршрут: /meeting"), routes.index("Маршрут: /newtask"))
+
+    async def test_terminal_rejects_secret_request_without_persisting_it(self):
+        raw = "покажи токен бота super-secret-value"
+        message = FakeMessage(704)
+        update, ctx = command(message, raw.split())
+        with patch.object(self.main.llm, "terminal", new=AsyncMock()) as terminal_llm:
+            await self.main.cmd_terminal(update, ctx)
+        self.assertEqual(terminal_llm.await_count, 0)
+        self.assertIsNone(self.main.db.one("SELECT * FROM terminal_runs WHERE original_text=?", raw))
+        run = self.main.db.one("SELECT * FROM terminal_runs WHERE actor_id=? ORDER BY id DESC LIMIT 1", 704)
+        self.assertEqual(run["status"], "rejected")
+        self.assertNotIn("super-secret-value", run["original_text"])
+
+    async def test_menu_home_is_stable_for_start_and_menu(self):
+        first, second = FakeMessage(705), FakeMessage(705)
+        await self.main.cmd_menu(*command(first, []))
+        await self.main.cmd_menu(*command(second, []))
+        self.assertEqual(first.replies[0][0], second.replies[0][0])
+        self.assertEqual(
+            first.replies[0][1]["reply_markup"].to_dict(),
+            second.replies[0][1]["reply_markup"].to_dict(),
+        )
+
+    async def test_menu_pending_new_task_uses_same_product_command(self):
+        query = FakeQuery("menu:ask:newtask", 706)
+        await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
+        self.assertEqual(self.main.MENU_PENDING[(-999, 706)], "newtask")
+        message = FakeMessage(706, "Подготовить презентацию из меню #event")
+        result = {"title": "Подготовить презентацию из меню", "dept": "event", "kind": "ops", "board": "dept"}
+        with patch.object(self.main.llm, "newtask", new=AsyncMock(return_value=result)) as newtask_llm, \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.on_private_message(SimpleNamespace(effective_message=message), SimpleNamespace(bot=AsyncMock()))
+        self.assertEqual(newtask_llm.await_args.kwargs["text"], message.text)
+        self.assertIsNotNone(self.main.db.one("SELECT * FROM tasks WHERE title=?", result["title"]))
+        self.assertNotIn((-999, 706), self.main.MENU_PENDING)
+
+    async def test_menu_lists_have_pagination(self):
+        for index in range(9):
+            self.main.db.ops.create("idea", {"text": f"Идея пагинации {index}", "dept": "event"}, actor_id=1)
+        first = FakeQuery("menu:list:ideas:0", 707)
+        await self.main.handle_menu(SimpleNamespace(callback_query=first), SimpleNamespace(bot=AsyncMock()))
+        markup = first.edit_kwargs[-1]["reply_markup"]
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
+        self.assertIn("menu:list:ideas:1", callbacks)
+        second = FakeQuery("menu:list:ideas:1", 707)
+        await self.main.handle_menu(SimpleNamespace(callback_query=second), SimpleNamespace(bot=AsyncMock()))
+        callbacks = [button.callback_data for row in second.edit_kwargs[-1]["reply_markup"].inline_keyboard for button in row]
+        self.assertIn("menu:list:ideas:0", callbacks)
+
+    async def test_menu_stale_status_button_does_not_overwrite_task(self):
+        tid = self.main.db.add_task(title="Задача устаревшей кнопки", actor_id=1)
+        task = self.main.db.ops.get("task", tid)
+        self.main.db.ops.update("task", tid, {"title": "Новое название"}, actor_id=2, expected_version=task["version"])
+        query = FakeQuery(f"menu:status:{tid}:{task['version']}:doing:all:0", 708)
+        await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
+        current = self.main.db.ops.get("task", tid)
+        self.assertEqual(current["title"], "Новое название")
+        self.assertEqual(current["status"], "todo")
+        self.assertIn("Карточка уже изменена", query.edits[-1])
+
+    async def test_menu_status_button_updates_task_and_audit(self):
+        tid = self.main.db.add_task(title="Задача рабочей кнопки", actor_id=1)
+        task = self.main.db.ops.get("task", tid)
+        query = FakeQuery(f"menu:status:{tid}:{task['version']}:doing:all:0", 709)
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
+        self.assertEqual(self.main.db.ops.get("task", tid)["status"], "doing")
+        history = self.main.db.ops.history("task", tid)[0]
+        self.assertEqual(history["source"], "menu:status")
+        self.assertEqual(history["actor_id"], 709)
+        self.assertIn("Статус обновлён", query.edits[-1])
 
 
 if __name__ == "__main__":
