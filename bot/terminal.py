@@ -21,7 +21,10 @@ COMMAND_LIMITS = {
     "fields": (0, 0), "newfield": (1, 60),
     "meetings": (0, 1), "meeting": (1, 300), "followup": (2, 400),
     "events": (0, 0), "event": (1, 200), "artifacts": (0, 1), "artifact": (2, 100),
-    "kb": (0, 100), "checkin": (2, 400), "review": (0, 0), "coordinator": (0, 0), "dashboard": (0, 0), "history": (1, 2),
+    "kb": (0, 100), "checkin": (2, 400),
+    "motivation": (0, 400), "sanction": (1, 400), "sanctions": (0, 1),
+    "metric": (1, 400), "metrics": (0, 0), "activity": (0, 2),
+    "review": (0, 0), "coordinator": (0, 0), "dashboard": (0, 0), "history": (1, 2),
 }
 MAX_OPERATIONS = 5
 MAX_PLAN_CHARS = 8000
@@ -112,8 +115,17 @@ def fallback_plan(text: str, directions: dict[str, str]) -> list[dict]:
         return [{"command": "meetings", "args": args}]
     if "мероприят" in lowered and any(word in lowered for word in ("покажи", "список", "ближайш")):
         return [{"command": "events", "args": []}]
-    if "сверить приборы" in lowered or "что горит" in lowered or "панель координатора" in lowered:
+    if "сверить приборы" in lowered or "что горит" in lowered:
+        return [{"command": "metrics", "args": []}]
+    if "панель координатора" in lowered:
         return [{"command": "coordinator", "args": []}]
+    if "активност" in lowered and "чат" in lowered or lowered.startswith("покажи активность"):
+        period = "month" if "месяц" in lowered else ("day" if "сегодня" in lowered or "день" in lowered else "week")
+        return [{"command": "activity", "args": [dept, period] if dept else [period]}]
+    if "санкци" in lowered and any(word in lowered for word in ("покажи", "список", "реестр")):
+        return [{"command": "sanctions", "args": ["all"] if "все" in lowered else ["active"]}]
+    if lowered in ("мотивация", "пришли мотивацию", "случайная цитата", "мотивирующая цитата", "случайный кружок"):
+        return [{"command": "motivation", "args": []}]
     if "проверк" in lowered or "разбор" in lowered:
         return [{"command": "review", "args": []}]
     if "направлен" in lowered and "список" in lowered:

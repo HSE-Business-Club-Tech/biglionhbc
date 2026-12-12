@@ -15,6 +15,7 @@
 import json
 import logging
 import os
+import random
 import re
 import tempfile
 import uuid
@@ -29,8 +30,13 @@ from telegram.constants import ChatType
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 from . import export as exporter
+from .activity import activity_report, canonical_period, record_message, resolve_chat_ids
 from .db import DB, now_iso
 from .dashboard_api import DashboardAPIServer
+from .engagement import (
+    EngagementParseError, parse_metric_add, parse_metric_change, parse_motivation_add,
+    parse_sanction_add, parse_sanction_change,
+)
 from .gcal import Calendar
 from .invitations import InvitationMailer
 from .knowledge import CheckinParseError, canonical_section, knowledge_matches, parse_kb_checkin, parse_speaker_checkin
@@ -191,6 +197,15 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         db.ops.create("chat", {
             "chat_id": m.chat_id, "title": m.chat.title, "kind": "unknown",
         }, actor_id=u.id if u else None, source="telegram")
+    if u and not u.is_bot:
+        kind = "voice" if getattr(m, "voice", None) else (
+            "video_note" if getattr(m, "video_note", None) else "text"
+        )
+        record_message(
+            db, chat_id=m.chat_id, message_id=m.message_id, user_id=u.id,
+            ts=m.date.astimezone(TZ).isoformat(), kind=kind,
+            reply_to=m.reply_to_message.message_id if m.reply_to_message else None,
+        )
 
     text = m.text or m.caption
     if not text:
@@ -746,7 +761,10 @@ def terminal_handlers():
         "projects": cmd_projects, "project": cmd_project, "fields": cmd_fields, "newfield": cmd_newfield,
         "meetings": cmd_meetings, "meeting": cmd_meeting, "followup": cmd_followup,
         "events": cmd_events, "event": cmd_event, "artifacts": cmd_artifacts, "artifact": cmd_artifact,
-        "kb": cmd_kb, "checkin": cmd_checkin, "review": cmd_review, "coordinator": cmd_coordinator, "dashboard": cmd_dashboard, "history": cmd_history,
+        "kb": cmd_kb, "checkin": cmd_checkin,
+        "motivation": cmd_motivation, "sanction": cmd_sanction, "sanctions": cmd_sanctions,
+        "metric": cmd_metric, "metrics": cmd_metrics, "activity": cmd_activity,
+        "review": cmd_review, "coordinator": cmd_coordinator, "dashboard": cmd_dashboard, "history": cmd_history,
     }
 
 
@@ -770,6 +788,12 @@ def terminal_preflight(command, args):
         return f"Материал {first} не найден."
     elif command == "checkin" and (not args or not canonical_section(args[0])):
         return "Неизвестный раздел /checkin. Доступны: speaker, kb, event, artifact, person."
+    elif command == "motivation" and re.fullmatch(r"MO\d+", first) and not db.ops.get("motivation", first):
+        return f"Материал мотивации {first} не найден."
+    elif command == "sanction" and first != "ADD" and (not re.fullmatch(r"SN\d+", first) or not db.ops.get("sanction", first)):
+        return f"Санкция {first or '—'} не найдена."
+    elif command == "metric" and first != "ADD" and (not re.fullmatch(r"MT\d+", first) or not db.ops.get("metric", first)):
+        return f"Метрика {first or '—'} не найдена."
     elif command == "history":
         try:
             entity, object_id = history_target(args)
@@ -809,7 +833,9 @@ def terminal_error_reply(text):
     return text.startswith((
         "Нет так", "Встреча не найдена", "Встреча отменена:", "Объект не найден", "Не понял",
         "Формат", "Укажите", "Добавьте", "Нужно", "Такое", "Такой", "Не удалось", "Некоррект", "Не знаю",
-        "Неизвестный раздел", "Материал не найден", "Заполните поле", "Поле «",
+        "Неизвестный раздел", "Материал не найден", "Материал мотивации не найден", "Заполните поле", "Поле «",
+        "Санкция не найдена", "Метрика не найдена", "Участник не найден", "Чат не найден", "Период:",
+        "Изменение:", "Тип мотивации:",
         "Пример", "Департаменты:", "Номер предложения", "Задача уже изменена",
     ))
 
@@ -899,6 +925,10 @@ HELP_TEXT = (
     "Знания: /kb [запрос], /kb K101 [archive|active], /checkin kb Категория | Вопрос | Ответ | Источник\n"
     "Внесение: /checkin speaker Имя | Тема | Источник; также event, artifact; person — через дашборд\n"
     "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
+    "Мотивация: /motivation [тег], /motivation add quote | Автор | Текст | теги, /motivation list\n"
+    "Санкции: /sanction add @ivan Основание | Мера | Комментарий | Доказательство, /sanction SN… закрыть, /sanctions [active|all]\n"
+    "Метрики: /metrics, /metric add Название | Значение | Единица | Период | Источник | ссылки, /metric MT… значение …\n"
+    "Активность: /activity [чат|код направления] [day|week|month|all] — аналитика, не KPI\n"
     "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
     "Координация и настройка: /coordinator, /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
     "Все команды доступны всем участникам. Отмена требует подтверждения кнопкой."
@@ -916,7 +946,8 @@ def menu_home_keyboard():
         [("Терминал", "menu:ask:terminal"), ("Задачи", "menu:cat:tasks")],
         [("Идеи и проекты", "menu:cat:ideas"), ("Встречи", "menu:cat:meetings")],
         [("Мероприятия", "menu:cat:events"), ("Материалы", "menu:cat:materials")],
-        [("Координатор", "menu:cat:coordinator"), ("Ещё", "menu:cat:more")],
+        [("Координатор", "menu:cat:coordinator"), ("Метрики", "menu:cat:metrics")],
+        [("Ещё", "menu:cat:more")],
         [("Дашборд", "menu:read:dashboard")],
     ])
 
@@ -953,6 +984,9 @@ MENU_PROMPTS = {
     "artifact": ("Отправьте ссылку, название материала и при необходимости код направления.", []),
     "checkin": ("Укажите раздел и данные: kb Категория | Вопрос | Ответ | Источник или speaker Имя | Тема | Источник. Также доступны event и artifact.", []),
     "newfield": ("Напишите название нового направления и необязательный код латиницей.", []),
+    "motivation_add": ("Добавьте готовый материал: quote | Автор | Текст | теги. Для кружка используйте /motivation add video_note | Автор | file_id.", ["add"]),
+    "sanction_add": ("Укажите: @участник Основание | Мера | Комментарий | Доказательство. Активность чатов не используется автоматически.", ["add"]),
+    "metric_add": ("Укажите: Название | Значение | Единица | Период | Источник | https://…", ["add"]),
 }
 
 
@@ -984,7 +1018,13 @@ def menu_category(category):
             [("Панель координатора", "menu:read:coordinator")],
             [("Предложения на проверке", "menu:read:review")],
         ]),
+        "metrics": ("Метрики и активность", [
+            [("Сверить приборы", "menu:read:metrics"), ("Активность чатов", "menu:read:activity")],
+            [("Добавить метрику", "menu:ask:metric_add")],
+        ]),
         "more": ("Ещё", [
+            [("Мотивация", "menu:read:motivation"), ("Добавить мотивацию", "menu:ask:motivation_add")],
+            [("Активные санкции", "menu:read:sanctions"), ("Внести санкцию", "menu:ask:sanction_add")],
             [("Справка по командам", "menu:read:help"), ("Пользователи", "menu:read:users")],
             [("История объекта", "menu:read:history_hint"), ("Дашборд", "menu:read:dashboard")],
         ]),
@@ -1137,7 +1177,14 @@ async def menu_read(query, ctx, action):
         SimpleNamespace(effective_message=recorder), SimpleNamespace(args=args, bot=ctx.bot),
     )
     text = "\n\n".join(item[0] for item in recorder.replies) or "Пока пусто."
-    back = "menu:cat:meetings" if action == "meetings_open" else ("menu:cat:coordinator" if action in ("coordinator", "review") else "menu:cat:more")
+    if action == "meetings_open":
+        back = "menu:cat:meetings"
+    elif action in ("coordinator", "review"):
+        back = "menu:cat:coordinator"
+    elif action in ("metrics", "activity"):
+        back = "menu:cat:metrics"
+    else:
+        back = "menu:cat:more"
     await query.edit_message_text(text[:4000], reply_markup=menu_nav(back), disable_web_page_preview=True)
 
 
@@ -1206,7 +1253,10 @@ async def handle_menu_text(message, ctx):
     if action == "terminal":
         await cmd_terminal(SimpleNamespace(effective_message=message), SimpleNamespace(args=args, bot=ctx.bot))
     else:
-        await terminal_handlers()[action](
+        handler_action = {
+            "motivation_add": "motivation", "sanction_add": "sanction", "metric_add": "metric",
+        }.get(action, action)
+        await terminal_handlers()[handler_action](
             SimpleNamespace(effective_message=message), SimpleNamespace(args=args, bot=ctx.bot),
         )
     return True
@@ -1921,6 +1971,333 @@ async def cmd_approve(update: Update, ctx):
     await refresh_dashboard()
 
 
+# ---------- мотивация, санкции, метрики и активность ----------
+def motivation_line(item):
+    content = item.get("text") or item.get("file_id") or "—"
+    tags = ", ".join("#" + tag for tag in (item.get("tags") or [])) or "без тегов"
+    state = "активна" if item.get("active") else "отключена"
+    return f'{item["id"]} · {item["kind"]} · {item.get("author_name") or "автор не указан"} — {content[:100]} · {tags} · {state}'
+
+
+def media_file_id(message, kind):
+    replied = message.reply_to_message
+    if not replied:
+        return None
+    if kind == "video_note" and getattr(replied, "video_note", None):
+        return replied.video_note.file_id
+    if kind == "image" and getattr(replied, "photo", None):
+        return replied.photo[-1].file_id
+    return None
+
+
+async def cmd_motivation(update: Update, ctx):
+    """/motivation · add · list · MO… on|off."""
+    m = update.effective_message
+    args = list(ctx.args)
+    if args and args[0].casefold() == "add":
+        kind_hint = args[1].casefold() if len(args) > 1 else ""
+        canonical_kind = {"кружок": "video_note", "video_note": "video_note", "video": "video_note",
+                          "фото": "image", "image": "image", "photo": "image"}.get(kind_hint)
+        supplied_media = media_file_id(m, canonical_kind) if canonical_kind else None
+        try:
+            data = parse_motivation_add(" ".join(args[1:]), media_file_id=supplied_media)
+        except EngagementParseError as exc:
+            return await m.reply_text(str(exc))
+        item = db.ops.create("motivation", data, actor_id=m.from_user.id, source="command:motivation_add")
+        await m.reply_text("Материал добавлен в библиотеку:\n" + motivation_line(item))
+        await refresh_dashboard()
+        return
+    if args and re.fullmatch(r"MO\d+", args[0], re.I):
+        item = db.ops.get("motivation", args[0].upper())
+        if not item:
+            return await m.reply_text("Материал мотивации не найден.")
+        if len(args) == 2 and args[1].casefold() in ("on", "off", "вкл", "выкл"):
+            active = int(args[1].casefold() in ("on", "вкл"))
+            item = db.ops.update(
+                "motivation", item["id"], {"active": active}, actor_id=m.from_user.id,
+                source="command:motivation", expected_version=item["version"],
+            )
+            await refresh_dashboard()
+        elif len(args) != 1:
+            return await m.reply_text("Формат: /motivation MO… [on|off]")
+        return await m.reply_text(motivation_line(item))
+    if args and args[0].casefold() in ("list", "список"):
+        rows = db.ops.list("motivation", limit=1000)
+        if len(args) == 1 or args[1].casefold() != "all":
+            rows = [item for item in rows if item.get("active")]
+        rows.reverse()
+        text = "Библиотека мотивации\n" + ("\n".join(motivation_line(item) for item in rows[:30]) or "Пока пусто.")
+        return await m.reply_text(text[:4000])
+
+    requested_tags = {arg.casefold().lstrip("#") for arg in args}
+    rows = [item for item in db.ops.list("motivation", limit=1000)
+            if item.get("active") and requested_tags.issubset({tag.casefold() for tag in item.get("tags") or []})]
+    if not rows:
+        return await m.reply_text(
+            "Активных материалов пока нет. Добавьте готовую цитату или кружок: "
+            "/motivation add quote | Автор | Текст | теги"
+        )
+    item = random.choice(rows)
+    attribution = f'— {item["author_name"]}' if item.get("author_name") else ""
+    if item["kind"] == "image":
+        return await m.reply_photo(item["file_id"], caption=attribution or None)
+    if item["kind"] == "video_note":
+        return await m.reply_video_note(item["file_id"])
+    prefix = "«" + item["text"] + "»" if item["kind"] == "quote" else item["text"]
+    await m.reply_text(f"{prefix}\n{attribution}\n{item['id']}")
+
+
+SANCTION_STATE_RU = {"active": "активна", "closed": "закрыта", "cancelled": "отменена"}
+
+
+def sanction_line(item):
+    person = author(item["user_id"])
+    lines = [
+        f'{item["id"]} · {person} · {SANCTION_STATE_RU.get(item["state"], item["state"])}',
+        f'Дата: {item.get("date") or "не указана"} · Основание: {item["reason"]}',
+    ]
+    if item.get("measure"):
+        lines.append("Мера: " + item["measure"])
+    if item.get("comment"):
+        lines.append("Комментарий: " + item["comment"])
+    if item.get("evidence"):
+        lines.append("Доказательство: " + item["evidence"])
+    return "\n".join(lines)
+
+
+def with_sanction_note(item, note):
+    if not note:
+        return item.get("comment")
+    return (item.get("comment") + "\n" + note) if item.get("comment") else note
+
+
+async def cmd_sanction(update: Update, ctx):
+    m = update.effective_message
+    args = list(ctx.args)
+    if args and args[0].casefold() == "add":
+        try:
+            data = parse_sanction_add(" ".join(args[1:]))
+        except EngagementParseError as exc:
+            return await m.reply_text(str(exc))
+        handle = data.pop("handle")
+        person = db.ops.get("person", int(handle)) if handle.isdigit() else person_by_handle(handle)
+        if not person:
+            return await m.reply_text(
+                "Участник не найден в справочнике. Он должен хотя бы раз написать в рабочем чате; "
+                "новая карточка и санкция автоматически не созданы."
+            )
+        item = db.ops.create("sanction", {
+            **data, "user_id": person["user_id"], "date": today().isoformat(), "state": "active",
+        }, actor_id=m.from_user.id, source="command:sanction_add")
+        await m.reply_text("Санкция внесена:\n" + sanction_line(item))
+        await refresh_dashboard()
+        return
+    if not args or not re.fullmatch(r"SN\d+", args[0], re.I):
+        return await m.reply_text(
+            "Формат: /sanction add @ivan Основание | Мера | Комментарий | Доказательство\n"
+            "Изменение: /sanction SN… закрыть [комментарий]. Реестр: /sanctions active"
+        )
+    item = db.ops.get("sanction", args[0].upper())
+    if not item:
+        return await m.reply_text("Санкция не найдена.")
+    if len(args) == 1:
+        return await m.reply_text(sanction_line(item))
+    try:
+        change = parse_sanction_change(" ".join(args[1:]))
+    except EngagementParseError as exc:
+        return await m.reply_text(str(exc))
+    if "field" in change:
+        payload = {change["field"]: change["value"]}
+    else:
+        payload = {"state": change["state"], "comment": with_sanction_note(item, change["note"])}
+    if payload.get("state") == "cancelled":
+        return await request_confirmation(
+            m, "sanction_cancel", "sanction", item["id"], payload, item["version"],
+            f'Отменить санкцию {item["id"]} для {author(item["user_id"])}? Запись и история сохранятся.',
+        )
+    updated = db.ops.update(
+        "sanction", item["id"], payload, actor_id=m.from_user.id,
+        source="command:sanction", expected_version=item["version"],
+    )
+    await m.reply_text("Санкция обновлена:\n" + sanction_line(updated))
+    await refresh_dashboard()
+
+
+async def cmd_sanctions(update: Update, ctx):
+    args = list(ctx.args)
+    state = "active"
+    person = None
+    if args and args[0].casefold() in ("all", "все", "всё"):
+        state = None
+    elif args and args[0].startswith("@"):
+        person = person_by_handle(args[0])
+        if not person:
+            return await update.effective_message.reply_text("Участник не найден в справочнике.")
+        state = None
+    elif args:
+        state = {"active": "active", "активные": "active", "closed": "closed", "закрытые": "closed",
+                 "cancelled": "cancelled", "отменённые": "cancelled"}.get(args[0].casefold())
+        if not state:
+            return await update.effective_message.reply_text("Фильтр: /sanctions [active|closed|cancelled|all|@ivan]")
+    rows = db.ops.list("sanction", limit=1000)
+    rows = [item for item in rows if (state is None or item["state"] == state)
+            and (person is None or item["user_id"] == person["user_id"])]
+    rows.reverse()
+    text = "Реестр санкций · " + (state or "все") + "\n\n"
+    text += "\n\n".join(sanction_line(item) for item in rows[:15]) or "Записей нет."
+    text += "\n\nАктивность чатов автоматически санкции не создаёт."
+    await update.effective_message.reply_text(text[:4000])
+
+
+def metric_line(item):
+    value = f'{item["value"]} {item.get("unit") or ""}'.strip()
+    updated = fmt_timestamp(item.get("updated_at"))
+    return (f'{item["id"]} · {item["name"]}: {value}'
+            f' · период {item.get("period") or "не указан"}'
+            f' · источник {item.get("source") or "не указан"} · обновлено {updated}')
+
+
+async def cmd_metric(update: Update, ctx):
+    m = update.effective_message
+    args = list(ctx.args)
+    if args and args[0].casefold() == "add":
+        try:
+            data = parse_metric_add(" ".join(args[1:]))
+        except EngagementParseError as exc:
+            return await m.reply_text(str(exc))
+        item = db.ops.create("metric", data, actor_id=m.from_user.id, source="command:metric_add")
+        await m.reply_text("Метрика добавлена:\n" + metric_line(item))
+        if item.get("links"):
+            await m.reply_text("Связанные материалы: " + ", ".join(item["links"]), disable_web_page_preview=True)
+        await refresh_dashboard()
+        return
+    if not args or not re.fullmatch(r"MT\d+", args[0], re.I):
+        return await m.reply_text(
+            "Формат: /metric add Название | Значение | Единица | Период | Источник | https://…\n"
+            "Изменение: /metric MT… значение … · Обзор: /metrics"
+        )
+    item = db.ops.get("metric", args[0].upper())
+    if not item:
+        return await m.reply_text("Метрика не найдена.")
+    if len(args) == 1:
+        text = metric_line(item)
+        if item.get("links"):
+            text += "\nМатериалы: " + ", ".join(item["links"])
+        return await m.reply_text(text, disable_web_page_preview=True)
+    try:
+        payload = parse_metric_change(" ".join(args[1:]))
+    except EngagementParseError as exc:
+        return await m.reply_text(str(exc))
+    if payload.get("links") == []:
+        return await m.reply_text("Добавьте хотя бы одну HTTP(S)-ссылку. Метрика не изменена.")
+    item = db.ops.update(
+        "metric", item["id"], payload, actor_id=m.from_user.id,
+        source="command:metric", expected_version=item["version"],
+    )
+    await m.reply_text("Метрика обновлена:\n" + metric_line(item))
+    await refresh_dashboard()
+
+
+def fmt_timestamp(value):
+    if not value:
+        return "время не указано"
+    try:
+        return datetime.fromisoformat(value).astimezone(TZ).strftime("%d.%m %H:%M")
+    except (ValueError, TypeError):
+        return str(value)
+
+
+def metrics_text():
+    meeting_service.sync(mark_reminders=False)
+    current = today()
+    tasks = db.open_tasks()
+    overdue = [task for task in tasks if task.get("due") and task["due"] < current.isoformat()]
+    projects = [item for item in db.ops.list("project", limit=200) if item["status"] == "active"]
+    meetings = db.ops.list("meeting", limit=200)
+    problematic = []
+    for meeting in meetings:
+        followup = latest_followup(db, meeting["id"])
+        if (meeting.get("closure_state") in ("yellow", "red") or meeting.get("calendar_error")
+                or (followup and followup.get("state") in ("partial", "error"))):
+            problematic.append(meeting)
+    events = db.q(
+        "SELECT * FROM events WHERE date BETWEEN ? AND ? AND status NOT IN ('held','cancelled') ORDER BY date",
+        current.isoformat(), (current + timedelta(days=30)).isoformat(),
+    )
+    lines = [f'Сверить приборы · {datetime.now(TZ):%d.%m.%Y %H:%M}']
+    lines.append(f"\nЗадачи: актуальных {len(tasks)}, просрочено {len(overdue)}.")
+    lines += [f'• 🔴 {task_line(task)}' for task in overdue[:8]]
+    lines.append(f"\nАктивные проекты ({len(projects)}):")
+    lines += [f'• {HEALTH_RU[project_health(project, current)]} {project["id"]} · {project["title"]}'
+              for project in projects[:10]] or ["• Нет"]
+    lines.append(f"\nВстречи с незакрытыми итогами или ошибками ({len(problematic)}):")
+    lines += [f'• {meeting_line(meeting)}' for meeting in problematic[:10]] or ["• Нет"]
+    lines.append(f"\nМероприятия на 30 дней ({len(events)}):")
+    for event in events[:8]:
+        prep = db.q("SELECT status FROM tasks WHERE event_id=? AND status!='cancelled'", event["id"])
+        done = sum(1 for task in prep if task["status"] == "done")
+        lines.append(f'• {event["id"]} · {event["title"]} — {fmt_date(event["date"])} · подготовка {done}/{len(prep)}')
+    if not events:
+        lines.append("• Нет")
+    metrics = db.ops.list("metric", limit=1000)
+    metrics.reverse()
+    lines.append(f"\nКлубные метрики ({len(metrics)}):")
+    for metric in metrics[:15]:
+        lines.append("• " + metric_line(metric))
+        if metric.get("links"):
+            lines.append("  Материалы: " + ", ".join(metric["links"]))
+    if not metrics:
+        lines.append("• Пока не добавлены: /metric add Название | Значение | Единица | Период | Источник | ссылки")
+    source_times = []
+    for label, table in (("задачи", "tasks"), ("встречи", "meetings"), ("мероприятия", "events"), ("метрики", "metrics")):
+        row = db.one(f"SELECT MAX(updated_at) value FROM {table}")
+        source_times.append(f'{label} — {fmt_timestamp(row["value"] if row else None)}')
+    lines.append("\nОбновление источников: " + "; ".join(source_times))
+    return "\n".join(lines)
+
+
+async def cmd_metrics(update: Update, ctx):
+    await update.effective_message.reply_text(metrics_text()[:4000], disable_web_page_preview=True)
+
+
+async def cmd_activity(update: Update, ctx):
+    m = update.effective_message
+    args = list(ctx.args)
+    if len(args) > 2:
+        return await m.reply_text("Формат: /activity [чат|код направления] [day|week|month|all]")
+    first_period = canonical_period(args[0]) if args else None
+    reference = None if first_period else (args[0] if args else None)
+    period_arg = args[1] if len(args) > 1 else (args[0] if first_period else None)
+    period = canonical_period(period_arg)
+    if not period:
+        return await m.reply_text("Период: day, week, month или all. Статистика не изменена.")
+    current_chat = m.chat_id if m.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP) else None
+    chat_ids = resolve_chat_ids(db, reference, current_chat)
+    if chat_ids == []:
+        return await m.reply_text("Чат не найден. Используйте chat_id, точное название или код привязанного направления.")
+    report = activity_report(db, chat_ids, period, today_value=today())
+    labels = {"day": "сегодня", "week": "7 дней", "month": "30 дней", "all": "весь период"}
+    lines = [f'Активность чатов · {labels[period]}' + (f' · с {report["start"]}' if report["start"] else "")]
+    for row in report["rows"]:
+        title = row.get("title") or str(row["chat_id"])
+        dept = f' · {row["dept"]}' if row.get("dept") else ""
+        lines.append(
+            f'\n{title}{dept}\n'
+            f'Сообщения: {row["messages"]} · участники: {row["active_users"]} · '
+            f'голосовые/кружки: {row["voices"] or 0} · ответы: {row["replies"] or 0}\n'
+            f'Последнее сообщение: {fmt_timestamp(row["updated_at"])}'
+        )
+    if not report["rows"]:
+        lines.append("\nДанных за выбранный период пока нет. Учитываются только сообщения, полученные ботом после добавления в чат.")
+    if report["daily"]:
+        lines.append("\nДинамика по дням:")
+        for row in report["daily"][:14]:
+            lines.append(f'• {row["period_start"]} · чат {row["chat_id"]}: {row["messages"]} сообщений, '
+                         f'{row["voices"] or 0} голосовых, {row["replies"] or 0} ответов')
+    lines.append("\nЭто аналитика вовлечённости, а не KPI эффективности и не основание для автоматических санкций.")
+    await m.reply_text("\n".join(lines)[:4000])
+
+
 # ---------- регулярные задания ----------
 def coordinator_text():
     meeting_service.sync(mark_reminders=False)
@@ -2115,6 +2492,8 @@ def main():
             "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "coordinator": cmd_coordinator,
             "history": cmd_history, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
             "artifacts": cmd_artifacts, "kb": cmd_kb, "checkin": cmd_checkin,
+            "motivation": cmd_motivation, "sanction": cmd_sanction, "sanctions": cmd_sanctions,
+            "metric": cmd_metric, "metrics": cmd_metrics, "activity": cmd_activity,
             "review": cmd_review, "kr": cmd_kr, "dashboard": cmd_dashboard,
             "report": cmd_report, "approve": cmd_approve,
             "apply": lambda u, c: cmd_apply(u, c, True), "reject": lambda u, c: cmd_apply(u, c, False)}

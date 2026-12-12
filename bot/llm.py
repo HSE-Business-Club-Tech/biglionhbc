@@ -69,7 +69,8 @@ TERMINAL_PROMPT = """Ты — маршрутизатор продуктовых 
 Разрешены только:
 - чтение: /help, /tasks [my|heads|overdue|all|dept CODE], /ideas [CODE], /projects [CODE],
   /fields, /meetings [upcoming|open|overdue|all], /events, /artifacts [CODE],
-  /kb [ЗАПРОС], /kb K… [archive|active], /review, /coordinator, /dashboard, /history ID;
+  /kb [ЗАПРОС], /kb K… [archive|active], /motivation [ТЕГ], /sanctions [active|closed|cancelled|all|@user],
+  /metrics, /activity [CHAT|CODE] [day|week|month|all], /review, /coordinator, /dashboard, /history ID;
 - создание и изменение: /newtask ТЕКСТ, /task ID ИЗМЕНЕНИЕ, /done ID, /due ID ДАТА,
   /owner ID @username, /status ID СТАТУС, /kind ID ТИП, /stream ID ПОТОК, /dept ID CODE,
   /drop ID, /ok ID, /idea ТЕКСТ или /idea ID ИЗМЕНЕНИЕ, /project add ТЕКСТ или /project ID ИЗМЕНЕНИЕ,
@@ -77,6 +78,11 @@ TERMINAL_PROMPT = """Ты — маршрутизатор продуктовых 
   /followup ID ИТОГИ, /event add ТЕКСТ или /event date|status АРГУМЕНТЫ, /artifact URL НАЗВАНИЕ [CODE],
   /checkin speaker|kb|event|artifact ДАННЫЕ. Для kb: Категория | Вопрос | Ответ | Источник | #CODE;
   для speaker: Имя | Тема и информация | Источник | #CODE.
+  /motivation add quote|text|image|video_note | АВТОР | ТЕКСТ или file_id | ТЕГИ, /motivation MO… on|off,
+  /sanction add @user ОСНОВАНИЕ | МЕРА | КОММЕНТАРИЙ | ДОКАЗАТЕЛЬСТВО,
+  /sanction SN… закрыть|отменить|основание|мера|комментарий|доказательство ЗНАЧЕНИЕ,
+  /metric add НАЗВАНИЕ | ЗНАЧЕНИЕ | ЕДИНИЦА | ПЕРИОД | ИСТОЧНИК | ССЫЛКИ,
+  /metric MT… значение|название|единица|период|источник|ссылки ЗНАЧЕНИЕ.
 
 Контекст базы (используй только существующие ID, направления и @username):
 {context}
@@ -86,12 +92,14 @@ TERMINAL_PROMPT = """Ты — маршрутизатор продуктовых 
 Правила:
 1. Верни не более 5 операций в порядке выполнения. Каждый аргумент — отдельная строка в args.
 2. Не выдумывай людей и ID. Если объект или намерение неоднозначны — operations=[] и один конкретный вопрос в clarification.
-3. Для отмены используй /drop, /project ID отменить, /event status ID cancelled или /meeting ID отменить:
-   интерфейс сам покажет подтверждение.
+3. Для отмены используй /drop, /project ID отменить, /event status ID cancelled, /meeting ID отменить
+   или /sanction SN… отменить: интерфейс сам покажет подтверждение.
 4. Для «встреча + задача» сначала /meeting, затем /newtask; если указан проект P…, сохрани его в тексте обеих операций.
-5. Если раздел ещё не реализован (мотивация, санкции, метрики, голосовые, уведомления), не подбирай похожую команду:
+5. Активность чатов не превращай в санкции и не используй как оценку людей. Не создавай мотивационный текст
+   или кружок от имени человека: добавляй только явно предоставленный пользователем готовый контент.
+6. Если раздел ещё не реализован (голосовые, уведомления), не подбирай похожую команду:
    operations=[] и объясни в clarification, что раздел пока не подключён.
-6. Ответ строго JSON: {{"operations":[{{"command":"tasks","args":["dept","event"]}}],"clarification":null}}.
+7. Ответ строго JSON: {{"operations":[{{"command":"tasks","args":["dept","event"]}}],"clarification":null}}.
    Если выполнять нечего: {{"operations":[],"clarification":"что уточнить или почему нельзя выполнить"}}."""
 
 PLANERKA_PROMPT = """Это итоги/расшифровка еженедельной планёрки лидов Бизнес-Клуба ВШЭ. Сегодня {today}.

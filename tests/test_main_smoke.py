@@ -486,6 +486,168 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["category"], "Программа")
         self.assertNotIn((-999, 715), self.main.MENU_PENDING)
 
+    async def test_motivation_library_random_quote_disable_and_existing_video_note(self):
+        message = FakeMessage(720)
+        args = ["add", "quote", "|", "Спикер", "Теста", "|", "Делайте", "важное", "видимым", "|", "команда,фокус"]
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_motivation(*command(message, args))
+        item = self.main.db.one("SELECT * FROM motivations WHERE text=?", "Делайте важное видимым")
+        self.assertIsNotNone(item)
+        saved = self.main.db.ops.get("motivation", item["id"])
+        self.assertEqual(saved["author_name"], "Спикер Теста")
+        self.assertEqual(saved["tags"], ["команда", "фокус"])
+        self.assertEqual(self.main.db.ops.history("motivation", item["id"])[0]["actor_id"], 720)
+
+        random_message = FakeMessage(720)
+        with patch.object(self.main.random, "choice", return_value=saved):
+            await self.main.cmd_motivation(*command(random_message, []))
+        self.assertIn("Делайте важное видимым", random_message.replies[-1][0])
+        self.assertIn("Спикер Теста", random_message.replies[-1][0])
+
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_motivation(*command(FakeMessage(720), [item["id"], "off"]))
+        disabled = self.main.db.ops.get("motivation", item["id"])
+        self.assertEqual(disabled["active"], 0)
+        self.assertEqual(disabled["version"], 2)
+
+        video = self.main.db.ops.create("motivation", {
+            "kind": "video_note", "author_name": "Лид", "file_id": "existing-video-file-id", "active": 1,
+        }, actor_id=1)
+        video_message = FakeMessage(720)
+        video_message.reply_video_note = AsyncMock()
+        with patch.object(self.main.random, "choice", return_value=video):
+            await self.main.cmd_motivation(*command(video_message, []))
+        video_message.reply_video_note.assert_awaited_once_with("existing-video-file-id")
+
+    async def test_sanction_add_close_and_confirmed_cancel(self):
+        self.main.db.ops.create("person", {
+            "user_id": 7200, "username": "sanctionivan", "name": "Иван Санкция",
+        })
+        before = self.main.db.one("SELECT COUNT(*) n FROM sanctions")["n"]
+        unknown = FakeMessage(721)
+        await self.main.cmd_sanction(*command(unknown, ["add", "@missingperson", "Основание"]))
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM sanctions")["n"], before)
+        self.assertIn("не найден", unknown.replies[-1][0])
+
+        message = FakeMessage(721)
+        args = ["add", "@sanctionivan", "Пропуск", "планёрки", "|", "Предупреждение", "|",
+                "Первый", "случай", "|", "https://example.com/evidence"]
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_sanction(*command(message, args))
+        item = self.main.db.one("SELECT * FROM sanctions WHERE user_id=?", 7200)
+        self.assertIsNotNone(item)
+        self.assertEqual(item["state"], "active")
+        self.assertEqual(item["reason"], "Пропуск планёрки")
+        self.assertEqual(item["measure"], "Предупреждение")
+        self.assertEqual(item["author_user_id"], 721)
+        self.assertIsNotNone(item["date"])
+
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_sanction(*command(FakeMessage(721), [item["id"], "закрыть,", "замечание", "устранено"]))
+        closed = self.main.db.ops.get("sanction", item["id"])
+        self.assertEqual(closed["state"], "closed")
+        self.assertIn("замечание устранено", closed["comment"])
+        self.assertEqual(self.main.db.ops.history("sanction", item["id"])[0]["source"], "command:sanction")
+
+        cancel_message = FakeMessage(721)
+        await self.main.cmd_sanction(*command(cancel_message, [item["id"], "отменить", "внесено", "ошибочно"]))
+        markup = cancel_message.replies[-1][1]["reply_markup"]
+        token = markup.inline_keyboard[0][0].callback_data.split(":")[1]
+        confirmed = FakeQuery(f"confirm:{token}:yes", 721)
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.handle_confirmation(SimpleNamespace(callback_query=confirmed), SimpleNamespace())
+        cancelled = self.main.db.ops.get("sanction", item["id"])
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.assertEqual(self.main.db.ops.history("sanction", item["id"])[0]["source"], "confirm:sanction_cancel")
+
+    async def test_metric_add_update_dashboard_and_export(self):
+        message = FakeMessage(722)
+        args = ["add", "Активные", "участники", "теста", "|", "42", "|", "человек", "|",
+                "2026-12", "|", "Отчёт", "|", "https://example.com/metric"]
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_metric(*command(message, args))
+        item = self.main.db.one("SELECT * FROM metrics WHERE name=?", "Активные участники теста")
+        self.assertIsNotNone(item)
+        saved = self.main.db.ops.get("metric", item["id"])
+        self.assertEqual(saved["value"], "42")
+        self.assertEqual(saved["unit"], "человек")
+        self.assertEqual(saved["links"], ["https://example.com/metric"])
+
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_metric(*command(FakeMessage(722), [item["id"], "значение", "45"]))
+        updated = self.main.db.ops.get("metric", item["id"])
+        self.assertEqual(updated["value"], "45")
+        self.assertEqual(updated["version"], 2)
+        self.assertEqual(self.main.db.ops.history("metric", item["id"])[0]["actor_id"], 722)
+
+        overview = FakeMessage(722)
+        with patch.object(self.main.meeting_service, "sync", return_value={}):
+            await self.main.cmd_metrics(*command(overview, []))
+        self.assertIn("Активные участники теста: 45 человек", overview.replies[-1][0])
+        self.assertIn("Обновление источников", overview.replies[-1][0])
+        self.assertIn("https://example.com/metric", overview.replies[-1][0])
+        payload = self.main.exporter.build_payload(self.main.db, self.main.SEED, [])
+        for key in ("motivations", "sanctions", "metrics", "activity"):
+            self.assertIn(key, payload)
+        self.assertIn(item["id"], [metric["id"] for metric in payload["metrics"]])
+
+    async def test_activity_collection_and_zk_report_do_not_create_sanctions(self):
+        self.main.db.ops.create("chat", {
+            "chat_id": -100777, "title": "Тестовый чат ЗК", "kind": "focus", "dept": "zk",
+        })
+        before_sanctions = self.main.db.one("SELECT COUNT(*) n FROM sanctions")["n"]
+
+        def group_message(user_id, message_id, text=None, voice=False):
+            message = FakeMessage(user_id, text)
+            message.chat_id = -100777
+            message.message_id = message_id
+            message.chat = SimpleNamespace(title="Тестовый чат ЗК", type="group")
+            message.date = self.main.datetime.now(self.main.TZ)
+            message.voice = SimpleNamespace(file_id="voice-id") if voice else None
+            message.video_note = None
+            return message
+
+        first = group_message(730, 1, "Обсуждаем программу")
+        await self.main.on_message(SimpleNamespace(effective_message=first), SimpleNamespace(bot=AsyncMock()))
+        second = group_message(731, 2, voice=True)
+        second.reply_to_message = SimpleNamespace(message_id=1)
+        await self.main.on_message(SimpleNamespace(effective_message=second), SimpleNamespace(bot=AsyncMock()))
+        await self.main.on_message(SimpleNamespace(effective_message=second), SimpleNamespace(bot=AsyncMock()))
+        events = self.main.db.q("SELECT * FROM activity_events WHERE chat_id=?", -100777)
+        self.assertEqual(len(events), 2)
+        self.assertEqual([event["kind"] for event in events], ["text", "voice"])
+        self.assertIsNone(self.main.db.one("SELECT * FROM messages WHERE chat_id=? AND message_id=2", -100777))
+
+        report = FakeMessage(732)
+        await self.main.cmd_activity(*command(report, ["zk", "week"]))
+        body = report.replies[-1][0]
+        self.assertIn("Тестовый чат ЗК", body)
+        self.assertIn("Сообщения: 2", body)
+        self.assertIn("участники: 2", body)
+        self.assertIn("голосовые/кружки: 1", body)
+        self.assertIn("ответы: 1", body)
+        self.assertIn("не KPI", body)
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM sanctions")["n"], before_sanctions)
+
+    async def test_menu_metric_pending_and_new_categories(self):
+        query = FakeQuery("menu:ask:metric_add", 733)
+        await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
+        self.assertEqual(self.main.MENU_PENDING[(-999, 733)], "metric_add")
+        message = FakeMessage(733, "Метрика из меню | 51 | единиц | 2026-12 | Отчёт | https://example.com/menu-metric")
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.on_private_message(SimpleNamespace(effective_message=message), SimpleNamespace(bot=AsyncMock()))
+        self.assertIsNotNone(self.main.db.one("SELECT * FROM metrics WHERE name=?", "Метрика из меню"))
+        self.assertNotIn((-999, 733), self.main.MENU_PENDING)
+        metrics_title, metrics_markup = self.main.menu_category("metrics")
+        self.assertIn("Метрики", metrics_title)
+        callbacks = [button.callback_data for row in metrics_markup.inline_keyboard for button in row]
+        self.assertIn("menu:read:metrics", callbacks)
+        self.assertIn("menu:read:activity", callbacks)
+        _, more_markup = self.main.menu_category("more")
+        more_callbacks = [button.callback_data for row in more_markup.inline_keyboard for button in row]
+        self.assertIn("menu:read:motivation", more_callbacks)
+        self.assertIn("menu:read:sanctions", more_callbacks)
+
 
 if __name__ == "__main__":
     unittest.main()

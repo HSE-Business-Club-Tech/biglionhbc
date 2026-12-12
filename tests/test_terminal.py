@@ -71,6 +71,25 @@ class TerminalValidationTest(unittest.TestCase):
             {"command": "checkin", "args": ["kb", "Категория | Вопрос | Ответ"]},
         )
 
+    def test_engagement_commands_and_routes(self):
+        self.assertEqual(validate_operation({"command": "motivation", "args": []}), {"command": "motivation", "args": []})
+        self.assertEqual(
+            validate_operation({"command": "sanction", "args": ["add", "@ivan", "Основание"]})["command"],
+            "sanction",
+        )
+        self.assertEqual(
+            validate_operation({"command": "metric", "args": ["add", "Название | 42"]})["command"],
+            "metric",
+        )
+        self.assertEqual(validate_operation({"command": "activity", "args": ["zk", "week"]})["command"], "activity")
+        directions = {"zk": "ЗК"}
+        self.assertEqual(fallback_plan("сверить приборы", directions), [{"command": "metrics", "args": []}])
+        self.assertEqual(
+            fallback_plan("покажи активность ЗК за неделю", directions),
+            [{"command": "activity", "args": ["zk", "week"]}],
+        )
+        self.assertEqual(fallback_plan("мотивирующая цитата", directions), [{"command": "motivation", "args": []}])
+
     def test_creation_is_not_misread_as_a_list_request(self):
         directions = {"event": "Мероприятия"}
         self.assertEqual(fallback_plan("создай встречу завтра в 18:00", directions), [])

@@ -36,6 +36,10 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
     directions = db.ops.list("direction", limit=500)
     ideas = db.ops.list("idea", limit=500)
     knowledge = db.ops.list("knowledge_item", limit=1000)
+    motivations = db.ops.list("motivation", limit=1000)
+    sanctions = db.ops.list("sanction", limit=1000)
+    metrics = db.ops.list("metric", limit=1000)
+    activity = db.ops.list("activity", limit=1000)
     projects = db.ops.list("project", limit=500)
     meeting_records = db.ops.list("meeting", limit=500)
     followups = db.ops.list("followup", limit=500)
@@ -60,6 +64,10 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
         "directions": directions,
         "ideas": ideas,
         "knowledge": knowledge,
+        "motivations": motivations,
+        "sanctions": sanctions,
+        "metrics": metrics,
+        "activity": activity,
         "projects": projects,
         "objectives": objectives,
         "milestones": seed["milestones"],
