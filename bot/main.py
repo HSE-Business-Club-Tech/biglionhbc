@@ -33,6 +33,7 @@ from .db import DB, now_iso
 from .dashboard_api import DashboardAPIServer
 from .gcal import Calendar
 from .invitations import InvitationMailer
+from .knowledge import CheckinParseError, canonical_section, knowledge_matches, parse_kb_checkin, parse_speaker_checkin
 from .llm import LLM
 from .meetings import MeetingService, latest_followup, parse_meeting_text
 from .metrics import dept_facts
@@ -745,7 +746,7 @@ def terminal_handlers():
         "projects": cmd_projects, "project": cmd_project, "fields": cmd_fields, "newfield": cmd_newfield,
         "meetings": cmd_meetings, "meeting": cmd_meeting, "followup": cmd_followup,
         "events": cmd_events, "event": cmd_event, "artifacts": cmd_artifacts, "artifact": cmd_artifact,
-        "review": cmd_review, "coordinator": cmd_coordinator, "dashboard": cmd_dashboard, "history": cmd_history,
+        "kb": cmd_kb, "checkin": cmd_checkin, "review": cmd_review, "coordinator": cmd_coordinator, "dashboard": cmd_dashboard, "history": cmd_history,
     }
 
 
@@ -765,6 +766,10 @@ def terminal_preflight(command, args):
         return f"Встреча {first or '—'} не найдена."
     elif command == "event" and len(args) >= 2 and args[0] in ("date", "status") and not db.ops.get("event", args[1].upper()):
         return f"Мероприятие {args[1].upper()} не найдено."
+    elif command == "kb" and re.fullmatch(r"K\d+", first) and not db.ops.get("knowledge_item", first):
+        return f"Материал {first} не найден."
+    elif command == "checkin" and (not args or not canonical_section(args[0])):
+        return "Неизвестный раздел /checkin. Доступны: speaker, kb, event, artifact, person."
     elif command == "history":
         try:
             entity, object_id = history_target(args)
@@ -803,7 +808,8 @@ def save_terminal_run(message, text, operations, status, error=None):
 def terminal_error_reply(text):
     return text.startswith((
         "Нет так", "Встреча не найдена", "Встреча отменена:", "Объект не найден", "Не понял",
-        "Формат", "Укажите", "Добавьте", "Нужно", "Такое", "Не удалось", "Некоррект", "Не знаю",
+        "Формат", "Укажите", "Добавьте", "Нужно", "Такое", "Такой", "Не удалось", "Некоррект", "Не знаю",
+        "Неизвестный раздел", "Материал не найден", "Заполните поле", "Поле «",
         "Пример", "Департаменты:", "Номер предложения", "Задача уже изменена",
     ))
 
@@ -890,6 +896,8 @@ HELP_TEXT = (
     "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [open|overdue|all], /followup M101 итоги\n"
     "Итоги: /planerka [M101] в ответ на сообщение\n"
     "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
+    "Знания: /kb [запрос], /kb K101 [archive|active], /checkin kb Категория | Вопрос | Ответ | Источник\n"
+    "Внесение: /checkin speaker Имя | Тема | Источник; также event, artifact; person — через дашборд\n"
     "Материалы: /artifact ссылка название [dept], /artifacts [dept]\n"
     "История и проверка: /history T12, /review, /apply S1, /reject S1\n"
     "Координация и настройка: /coordinator, /report, /approve 2027-01, /kr, /bind, /role, /dashboard\n"
@@ -943,6 +951,7 @@ MENU_PROMPTS = {
     "followup": ("Внесите итоги в формате: M101 Решили… Поручили…", []),
     "event": ("Укажите название мероприятия, дату и тип: open, partner, forum, zk или trip.", ["add"]),
     "artifact": ("Отправьте ссылку, название материала и при необходимости код направления.", []),
+    "checkin": ("Укажите раздел и данные: kb Категория | Вопрос | Ответ | Источник или speaker Имя | Тема | Источник. Также доступны event и artifact.", []),
     "newfield": ("Напишите название нового направления и необязательный код латиницей.", []),
 }
 
@@ -966,7 +975,8 @@ def menu_category(category):
             [("Список и подготовка", "menu:list:events:0")],
             [("Новое мероприятие", "menu:ask:event")],
         ]),
-        "materials": ("Материалы и направления", [
+        "materials": ("Знания, материалы и направления", [
+            [("База знаний", "menu:list:kb:0"), ("Добавить через /checkin", "menu:ask:checkin")],
             [("Артефакты", "menu:list:artifacts:0"), ("Добавить артефакт", "menu:ask:artifact")],
             [("Направления", "menu:list:fields:0"), ("Новое направление", "menu:ask:newfield")],
         ]),
@@ -1084,6 +1094,10 @@ def menu_generic_list(kind):
             done = sum(1 for task in prep if task["status"] == "done")
             lines.append(f'{event["id"]} · {event["title"]} — {fmt_date(event["date"]) if event["date"] else event["month"] or "дата не задана"} · подготовка {done}/{len(prep)}')
         return "Мероприятия", lines
+    if kind == "kb":
+        rows = [item for item in db.ops.list("knowledge_item", limit=100) if item.get("state") == "active"]
+        rows.reverse()
+        return "База знаний", [knowledge_line(item) for item in rows]
     if kind == "artifacts":
         rows = db.q("SELECT * FROM artifacts ORDER BY added_at DESC LIMIT 100")
         return "Артефакты", [f'{item["kind"]}: {item["title"]} — {item["url"]}' for item in rows]
@@ -1101,7 +1115,7 @@ async def menu_list(query, kind, page):
     start = page * MENU_PAGE_SIZE
     current = lines[start:start + MENU_PAGE_SIZE]
     text = f"{title} · {len(lines)}\n\n" + ("\n".join(current) or "Пока пусто.")
-    back = "menu:cat:materials" if kind in ("artifacts", "fields") else ("menu:cat:events" if kind == "events" else "menu:cat:ideas")
+    back = "menu:cat:materials" if kind in ("artifacts", "fields", "kb") else ("menu:cat:events" if kind == "events" else "menu:cat:ideas")
     if kind == "meetings":
         back = "menu:cat:meetings"
     await query.edit_message_text(
@@ -1632,6 +1646,126 @@ async def cmd_history(update: Update, ctx):
     await m.reply_text("\n".join(lines))
 
 
+# ---------- база знаний и внесение информации ----------
+def knowledge_line(item):
+    dept = DEPTS.get(item.get("dept"), "без направления")
+    return f'{item["id"]} · {item["category"] or "Общее"} · {item["question"]} — {dept}'
+
+
+def knowledge_card(item):
+    lines = [
+        f'{item["id"]} · {item["category"] or "Общее"}',
+        item["question"],
+        "",
+        item["content"],
+        "",
+        f'Направление: {DEPTS.get(item.get("dept"), "не выбрано")}',
+        f'Источник: {item.get("source") or "не указан"}',
+        f'Состояние: {"архив" if item.get("state") == "archive" else "активен"} · версия {item["version"]}',
+    ]
+    if item.get("links"):
+        lines.append("Ссылки: " + ", ".join(item["links"]))
+    return "\n".join(lines)
+
+
+def duplicate_knowledge(data):
+    question = data["question"].strip().casefold()
+    category = data["category"].strip().casefold()
+    for item in db.ops.list("knowledge_item", limit=1000):
+        if (item.get("state") == "active" and (item.get("category") or "").strip().casefold() == category
+                and item["question"].strip().casefold() == question):
+            return item
+    return None
+
+
+async def cmd_kb(update: Update, ctx):
+    """/kb [запрос] · /kb K101 · /kb K101 archive|active"""
+    m = update.effective_message
+    args = list(ctx.args)
+    if args and re.fullmatch(r"K\d+", args[0], re.I):
+        item_id = args[0].upper()
+        item = db.ops.get("knowledge_item", item_id)
+        if not item:
+            return await m.reply_text("Материал не найден.")
+        if len(args) > 1:
+            states = {"archive": "archive", "архив": "archive", "active": "active", "активен": "active", "вернуть": "active"}
+            state = states.get(args[1].casefold())
+            if not state or len(args) != 2:
+                return await m.reply_text("Формат: /kb K101 или /kb K101 archive|active")
+            if state != item["state"]:
+                item = db.ops.update(
+                    "knowledge_item", item_id, {"state": state}, actor_id=m.from_user.id,
+                    source="command:kb", expected_version=item["version"],
+                )
+                await refresh_dashboard()
+        return await m.reply_text(knowledge_card(item)[:4000], disable_web_page_preview=True)
+
+    include_archived = bool(args and args[0].casefold() == "all")
+    if include_archived:
+        args = args[1:]
+    if args and args[0].casefold() in ("speaker", "speakers", "спикер", "спикеры"):
+        args[0] = "Спикеры"
+    dept = None
+    terms = []
+    for arg in args:
+        if arg.startswith("#") and arg[1:] in DEPTS:
+            dept = arg[1:]
+        else:
+            terms.append(arg)
+    rows = db.ops.list("knowledge_item", limit=1000)
+    rows.reverse()
+    rows = [item for item in rows if (include_archived or item.get("state") == "active")
+            and (not dept or item.get("dept") == dept) and knowledge_matches(item, terms)]
+    if not rows:
+        return await m.reply_text("По базе знаний ничего не найдено. Добавить: /checkin kb Категория | Вопрос | Ответ | Источник")
+    text = f'База знаний · найдено {len(rows)}\n' + "\n".join(knowledge_line(item) for item in rows[:30])
+    if len(rows) > 30:
+        text += f"\n… ещё {len(rows) - 30}. Уточните запрос."
+    text += "\nОткрыть карточку: /kb K…"
+    await m.reply_text(text[:4000], disable_web_page_preview=True)
+
+
+async def cmd_checkin(update: Update, ctx):
+    """/checkin speaker|kb|event|artifact|person <данные>"""
+    m = update.effective_message
+    if not ctx.args:
+        return await m.reply_text(
+            "Формат: /checkin speaker|kb|event|artifact|person данные\n"
+            "Знание: /checkin kb Категория | Вопрос | Ответ | Источник\n"
+            "Спикер: /checkin speaker Имя | Тема и информация | Источник"
+        )
+    section = canonical_section(ctx.args[0])
+    if not section:
+        return await m.reply_text("Неизвестный раздел /checkin. Доступны: speaker, kb, event, artifact, person. Запись не размещена.")
+    data_args = list(ctx.args[1:])
+    if section == "person":
+        return await m.reply_text(
+            "Карточки участников редактируются в дашборде, вкладка «Пользователи», чтобы не дублировать ввод через чат. "
+            "Откройте /dashboard. Команда /checkin person ничего не изменила."
+        )
+    if not data_args:
+        return await m.reply_text(f"Добавьте данные после /checkin {ctx.args[0]}. Запись не размещена.")
+    if section == "event":
+        return await cmd_event(update, SimpleNamespace(args=["add", *data_args], bot=ctx.bot))
+    if section == "artifact":
+        return await cmd_artifact(update, SimpleNamespace(args=data_args, bot=ctx.bot))
+
+    text = " ".join(data_args)
+    try:
+        data = parse_kb_checkin(text, DEPTS) if section == "kb" else parse_speaker_checkin(text, DEPTS)
+    except CheckinParseError as exc:
+        return await m.reply_text(str(exc))
+    data["dept"] = data["dept"] or chat_info(m.chat_id).get("dept")
+    existing = duplicate_knowledge(data)
+    if existing:
+        return await m.reply_text("Такой материал уже есть:\n" + knowledge_card(existing)[:3500], disable_web_page_preview=True)
+    item = db.ops.create(
+        "knowledge_item", data, actor_id=m.from_user.id, source=f"command:checkin:{section}",
+    )
+    await m.reply_text("Материал добавлен в базу знаний:\n" + knowledge_card(item)[:3500], disable_web_page_preview=True)
+    await refresh_dashboard()
+
+
 async def cmd_events(update: Update, ctx):
     rows = db.q("SELECT * FROM events WHERE status!='cancelled' ORDER BY COALESCE(date, month||'-28', '9999')")
     lines = []
@@ -1980,7 +2114,8 @@ def main():
             "idea": cmd_idea, "ideas": cmd_ideas, "project": cmd_project, "projects": cmd_projects,
             "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "coordinator": cmd_coordinator,
             "history": cmd_history, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
-            "artifacts": cmd_artifacts, "review": cmd_review, "kr": cmd_kr, "dashboard": cmd_dashboard,
+            "artifacts": cmd_artifacts, "kb": cmd_kb, "checkin": cmd_checkin,
+            "review": cmd_review, "kr": cmd_kr, "dashboard": cmd_dashboard,
             "report": cmd_report, "approve": cmd_approve,
             "apply": lambda u, c: cmd_apply(u, c, True), "reject": lambda u, c: cmd_apply(u, c, False)}
     for f in ("done", "due", "owner", "status", "kind", "stream", "dept", "drop", "ok"):

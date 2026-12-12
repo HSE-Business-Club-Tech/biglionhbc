@@ -35,6 +35,7 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
     reports = [json.loads(r["payload"]) for r in db.q("SELECT * FROM lead_reports")]
     directions = db.ops.list("direction", limit=500)
     ideas = db.ops.list("idea", limit=500)
+    knowledge = db.ops.list("knowledge_item", limit=1000)
     projects = db.ops.list("project", limit=500)
     meeting_records = db.ops.list("meeting", limit=500)
     followups = db.ops.list("followup", limit=500)
@@ -58,6 +59,7 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
         "departments": depts,
         "directions": directions,
         "ideas": ideas,
+        "knowledge": knowledge,
         "projects": projects,
         "objectives": objectives,
         "milestones": seed["milestones"],

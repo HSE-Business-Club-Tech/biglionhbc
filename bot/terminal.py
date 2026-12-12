@@ -21,7 +21,7 @@ COMMAND_LIMITS = {
     "fields": (0, 0), "newfield": (1, 60),
     "meetings": (0, 1), "meeting": (1, 300), "followup": (2, 400),
     "events": (0, 0), "event": (1, 200), "artifacts": (0, 1), "artifact": (2, 100),
-    "review": (0, 0), "coordinator": (0, 0), "dashboard": (0, 0), "history": (1, 2),
+    "kb": (0, 100), "checkin": (2, 400), "review": (0, 0), "coordinator": (0, 0), "dashboard": (0, 0), "history": (1, 2),
 }
 MAX_OPERATIONS = 5
 MAX_PLAN_CHARS = 8000
@@ -118,6 +118,8 @@ def fallback_plan(text: str, directions: dict[str, str]) -> list[dict]:
         return [{"command": "review", "args": []}]
     if "направлен" in lowered and "список" in lowered:
         return [{"command": "fields", "args": []}]
+    if lowered in ("база знаний", "покажи базу знаний", "список знаний", "спикеры", "покажи спикеров"):
+        return [{"command": "kb", "args": ["speaker"] if "спикер" in lowered else []}]
     if ("артефакт" in lowered or "материал" in lowered) and any(word in lowered for word in ("покажи", "список", "найди", "какие")):
         return [{"command": "artifacts", "args": [dept] if dept else []}]
     if "дашборд" in lowered:

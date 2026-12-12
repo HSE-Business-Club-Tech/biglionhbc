@@ -351,6 +351,141 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history["actor_id"], 709)
         self.assertIn("Статус обновлён", query.edits[-1])
 
+    async def test_checkin_kb_creates_searches_deduplicates_and_archives(self):
+        message = FakeMessage(710)
+        args = [
+            "kb", "Партнёры", "|", "Как", "согласовать", "спикера?", "|",
+            "Через", "куратора", "и", "форму", "https://example.com/form.", "|",
+            "Регламент", "v2", "#event",
+        ]
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_checkin(*command(message, args))
+        item = self.main.db.one("SELECT * FROM knowledge_items WHERE question=?", "Как согласовать спикера?")
+        self.assertIsNotNone(item)
+        saved = self.main.db.ops.get("knowledge_item", item["id"])
+        self.assertEqual(saved["category"], "Партнёры")
+        self.assertEqual(saved["source"], "Регламент v2")
+        self.assertEqual(saved["links"], ["https://example.com/form"])
+        self.assertEqual(saved["dept"], "event")
+        self.assertEqual(saved["author_user_id"], 710)
+        history = self.main.db.ops.history("knowledge_item", item["id"])
+        self.assertEqual(history[0]["action"], "create")
+        self.assertEqual(history[0]["source"], "command:checkin:kb")
+        self.assertEqual(history[0]["actor_id"], 710)
+
+        search = FakeMessage(710)
+        await self.main.cmd_kb(*command(search, ["КАК", "СОГЛАСОВАТЬ", "#event"]))
+        self.assertIn(item["id"], search.replies[-1][0])
+        self.assertIn("Партнёры", search.replies[-1][0])
+
+        before = self.main.db.one("SELECT COUNT(*) n FROM knowledge_items")["n"]
+        duplicate = FakeMessage(710)
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()) as refresh:
+            await self.main.cmd_checkin(*command(duplicate, args))
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM knowledge_items")["n"], before)
+        self.assertEqual(refresh.await_count, 0)
+        self.assertIn("Такой материал уже есть", duplicate.replies[-1][0])
+
+        archive = FakeMessage(710)
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_kb(*command(archive, [item["id"], "archive"]))
+        archived = self.main.db.ops.get("knowledge_item", item["id"])
+        self.assertEqual(archived["state"], "archive")
+        self.assertEqual(archived["version"], saved["version"] + 1)
+        self.assertEqual(
+            self.main.db.ops.history("knowledge_item", item["id"])[0]["source"],
+            "command:kb",
+        )
+        self.assertIn("Состояние: архив", archive.replies[-1][0])
+        hidden = FakeMessage(710)
+        await self.main.cmd_kb(*command(hidden, ["согласовать", "спикера"]))
+        self.assertNotIn(item["id"], hidden.replies[-1][0])
+        included = FakeMessage(710)
+        await self.main.cmd_kb(*command(included, ["all", "согласовать", "спикера"]))
+        self.assertIn(item["id"], included.replies[-1][0])
+
+    async def test_checkin_speaker_uses_speaker_category(self):
+        message = FakeMessage(711)
+        args = ["speaker", "Иван", "Тестовый", "|", "AI", "в", "образовании", "|", "Рекомендация", "#mkt"]
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_checkin(*command(message, args))
+        item = self.main.db.one("SELECT * FROM knowledge_items WHERE question=?", "Иван Тестовый")
+        self.assertIsNotNone(item)
+        self.assertEqual(item["category"], "Спикеры")
+        saved = self.main.db.ops.get("knowledge_item", item["id"])
+        self.assertEqual(saved["content"], "AI в образовании")
+        self.assertEqual(saved["dept"], "mkt")
+        speakers = FakeMessage(711)
+        await self.main.cmd_kb(*command(speakers, ["speaker", "тестовый"]))
+        self.assertIn(item["id"], speakers.replies[-1][0])
+
+    async def test_checkin_invalid_input_and_person_do_not_write(self):
+        knowledge_before = self.main.db.one("SELECT COUNT(*) n FROM knowledge_items")["n"]
+        people_before = self.main.db.one("SELECT COUNT(*) n FROM people")["n"]
+        unknown = FakeMessage(712)
+        await self.main.cmd_checkin(*command(unknown, ["unknown", "данные"]))
+        self.assertIn("Запись не размещена", unknown.replies[-1][0])
+        incomplete = FakeMessage(712)
+        await self.main.cmd_checkin(*command(incomplete, ["kb", "Только", "категория"]))
+        self.assertIn("Формат:", incomplete.replies[-1][0])
+        person = FakeMessage(712)
+        await self.main.cmd_checkin(*command(person, ["person", "Новый", "участник", "new@example.com"]))
+        self.assertIn("ничего не изменила", person.replies[-1][0])
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM knowledge_items")["n"], knowledge_before)
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM people")["n"], people_before)
+
+    async def test_checkin_routes_event_and_artifact_to_existing_handlers(self):
+        message = FakeMessage(713)
+        with patch.object(self.main, "cmd_event", new=AsyncMock()) as event_handler, \
+             patch.object(self.main, "cmd_artifact", new=AsyncMock()) as artifact_handler:
+            update, ctx = command(message, ["event", "Открытая", "лекция", "20.12", "open"])
+            await self.main.cmd_checkin(update, ctx)
+            self.assertEqual(event_handler.await_args.args[1].args, ["add", "Открытая", "лекция", "20.12", "open"])
+            update, ctx = command(message, ["artifact", "https://example.com/doc", "Регламент", "event"])
+            await self.main.cmd_checkin(update, ctx)
+            self.assertEqual(
+                artifact_handler.await_args.args[1].args,
+                ["https://example.com/doc", "Регламент", "event"],
+            )
+        self.assertIsNone(self.main.db.one("SELECT * FROM events WHERE title=?", "Открытая лекция"))
+
+    async def test_terminal_knowledge_fallback_does_not_call_llm_or_write(self):
+        item = self.main.db.ops.create("knowledge_item", {
+            "category": "Общее", "question": "Материал для терминала", "content": "Тестовый ответ",
+        }, actor_id=1)
+        before = self.main.db.one("SELECT COUNT(*) n FROM knowledge_items")["n"]
+        message = FakeMessage(714)
+        update, ctx = command(message, ["покажи", "базу", "знаний"])
+        with patch.object(self.main.llm, "terminal", new=AsyncMock()) as terminal_llm:
+            await self.main.cmd_terminal(update, ctx)
+        self.assertEqual(terminal_llm.await_count, 0)
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM knowledge_items")["n"], before)
+        self.assertIn(item["id"], message.replies[-1][0])
+        self.assertIn("Маршрут: /kb", message.replies[-1][0])
+
+    async def test_menu_lists_knowledge_and_pending_checkin_uses_product_command(self):
+        item = self.main.db.ops.create("knowledge_item", {
+            "category": "Документы", "question": "Материал для меню", "content": "Ответ из меню",
+        }, actor_id=1)
+        listing = FakeQuery("menu:list:kb:0", 715)
+        await self.main.handle_menu(SimpleNamespace(callback_query=listing), SimpleNamespace(bot=AsyncMock()))
+        self.assertIn(item["id"], listing.edits[-1])
+        self.assertIn("Документы", listing.edits[-1])
+
+        query = FakeQuery("menu:ask:checkin", 715)
+        await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
+        self.assertEqual(self.main.MENU_PENDING[(-999, 715)], "checkin")
+        message = FakeMessage(715, "kb Программа | Где шаблон из меню? | В документах | Справочник")
+        with patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            handled = await self.main.on_private_message(
+                SimpleNamespace(effective_message=message), SimpleNamespace(bot=AsyncMock()),
+            )
+        self.assertIsNone(handled)
+        saved = self.main.db.one("SELECT * FROM knowledge_items WHERE question=?", "Где шаблон из меню?")
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved["category"], "Программа")
+        self.assertNotIn((-999, 715), self.main.MENU_PENDING)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,18 @@ class TerminalValidationTest(unittest.TestCase):
             [{"command": "tasks", "args": ["overdue"]}],
         )
         self.assertEqual(fallback_plan("покажи список направлений", directions), [{"command": "fields", "args": []}])
+        self.assertEqual(fallback_plan("покажи базу знаний", directions), [{"command": "kb", "args": []}])
+        self.assertEqual(fallback_plan("покажи спикеров", directions), [{"command": "kb", "args": ["speaker"]}])
+
+    def test_knowledge_commands_are_allowed_by_terminal_whitelist(self):
+        self.assertEqual(
+            validate_operation({"command": "kb", "args": ["спикеры", "иван"]}),
+            {"command": "kb", "args": ["спикеры", "иван"]},
+        )
+        self.assertEqual(
+            validate_operation({"command": "checkin", "args": ["kb", "Категория | Вопрос | Ответ"]}),
+            {"command": "checkin", "args": ["kb", "Категория | Вопрос | Ответ"]},
+        )
 
     def test_creation_is_not_misread_as_a_list_request(self):
         directions = {"event": "Мероприятия"}
