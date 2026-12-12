@@ -35,9 +35,9 @@ from .metrics import dept_facts
 log = logging.getLogger("clubbot")
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)  # относительные пути в config.yaml — от корня проекта
-CFG = yaml.safe_load(open(ROOT / "config.yaml", encoding="utf-8"))
+CFG = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
 TZ = ZoneInfo(CFG.get("timezone", "Europe/Moscow"))
-SEED = json.load(open(ROOT / "bot" / "seed.json", encoding="utf-8"))
+SEED = json.loads((ROOT / "bot" / "seed.json").read_text(encoding="utf-8"))
 DEPTS = {d["id"]: d["name"] for d in SEED["departments"]}
 STREAMS = {s["id"]: s["name"] for s in SEED["streams"]}
 KINDS = {"project": "проект", "ops": "операционная", "recurring": "регулярная"}
@@ -167,14 +167,18 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     u = m.from_user
     if u and not u.is_bot:
-        old = db.one("SELECT * FROM people WHERE user_id=?", u.id)
+        old = db.ops.get("person", u.id)
         if not old:
-            db.x("INSERT INTO people (user_id,username,name,dept,role) VALUES (?,?,?,?,?)",
-                 u.id, u.username, u.full_name, chat_info(m.chat_id).get("dept"), "member")
-        elif old["username"] != u.username:
-            db.x("UPDATE people SET username=? WHERE user_id=?", u.username, u.id)
-    if not db.one("SELECT 1 FROM chats WHERE chat_id=?", m.chat_id):
-        db.x("INSERT INTO chats (chat_id,title,kind) VALUES (?,?,?)", m.chat_id, m.chat.title, "unknown")
+            db.ops.create("person", {
+                "user_id": u.id, "username": u.username, "name": u.full_name,
+                "dept": chat_info(m.chat_id).get("dept"), "role": "member",
+            }, actor_id=u.id, source="telegram")
+        elif old["username"] != u.username or old["name"] != u.full_name:
+            db.ops.update("person", u.id, {"username": u.username, "name": u.full_name}, actor_id=u.id, source="telegram")
+    if not db.ops.get("chat", m.chat_id):
+        db.ops.create("chat", {
+            "chat_id": m.chat_id, "title": m.chat.title, "kind": "unknown",
+        }, actor_id=u.id if u else None, source="telegram")
 
     text = m.text or m.caption
     if not text:
@@ -182,7 +186,7 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     db.x("INSERT OR IGNORE INTO messages (chat_id,message_id,user_id,ts,text,reply_to) VALUES (?,?,?,?,?,?)",
          m.chat_id, m.message_id, u.id if u else None, m.date.astimezone(TZ).isoformat(), text,
          m.reply_to_message.message_id if m.reply_to_message else None)
-    collect_artifacts(m.chat_id, text, author(u.id) if u else "?")
+    collect_artifacts(m.chat_id, text, author(u.id) if u else "?", actor_id=u.id if u else None)
 
 
 def artifact_kind(url):
@@ -202,7 +206,7 @@ def artifact_kind(url):
     return "Ссылка"
 
 
-def collect_artifacts(chat_id, text, who, dept=None, title=None, auto=True):
+def collect_artifacts(chat_id, text, who, dept=None, title=None, auto=True, actor_id=None):
     """Ссылки на рабочие файлы из чатов департамента → список артефактов направления."""
     info = chat_info(chat_id)
     dept = dept or info.get("dept") or ("lead" if info["kind"] == "heads" else None)
@@ -211,15 +215,16 @@ def collect_artifacts(chat_id, text, who, dept=None, title=None, auto=True):
         url = url.rstrip(").,>»")
         if auto and not any(d in url for d in ART_DOMAINS):
             continue
-        if not dept:  # общий чат лидов без департамента: сохраняем без направления, руководство разнесёт
-            dept = None
+        if db.one("SELECT 1 FROM artifacts WHERE url=?", url):
+            continue
         before = text.split(url)[0]
         before = LINK_RE.sub("", before.splitlines()[-1] if before.strip() else "").strip(" :-—–\t")
         t = title or before[:90] or artifact_kind(url)
-        cur = db.x("INSERT OR IGNORE INTO artifacts (dept,title,url,kind,auto,added_by,chat_id,added_at) VALUES (?,?,?,?,?,?,?,?)",
-                   dept, t, url, artifact_kind(url), int(auto), who, chat_id, now_iso())
-        if cur.rowcount:
-            added.append(url)
+        db.ops.create("artifact", {
+            "dept": dept, "title": t, "url": url, "kind": artifact_kind(url), "auto": int(auto),
+            "added_by": who, "chat_id": chat_id, "added_at": now_iso(), "source": "auto" if auto else "manual",
+        }, actor_id=actor_id, source="auto" if auto else "manual")
+        added.append(url)
     return added
 
 
@@ -299,7 +304,7 @@ async def auto_apply(chat_id, it, source, message_id=None, author_id=None):
             return ""
         trusted = author_id is not None and (author_id == tk["owner_user_id"] or is_manager(author_id))
         if conf >= AUTO_CONF and (trusted or source == "planerka"):
-            return apply_item(chat_id, it, source, message_id)
+            return apply_item(chat_id, it, source, message_id, author_id)
         suggest(chat_id, it, "не уверен или изменение не от исполнителя/лида")
         return "отложено на проверку"
 
@@ -313,17 +318,20 @@ async def auto_apply(chat_id, it, source, message_id=None, author_id=None):
             return ""
         desc = f'Участники: {", ".join(it.get("participants") or [])}\nИз чата: {chat_info(chat_id).get("title")}'
         eid, url = await cal.create(it["title"], it["start"], it.get("end"), desc)
-        db.x("INSERT INTO meetings (title,start,end,chat_id,participants,calendar_event_id,calendar_url) VALUES (?,?,?,?,?,?,?)",
-             it["title"], it["start"], it.get("end"), chat_id, json.dumps(it.get("participants") or []), eid, url)
+        db.ops.create("meeting", {
+            "title": it["title"], "start": it["start"], "end": it.get("end"), "chat_id": chat_id,
+            "participants": it.get("participants") or [], "calendar_event_id": eid, "calendar_url": url,
+            "dept": chat_info(chat_id).get("dept"),
+        }, actor_id=author_id, source=source)
         return "встреча в календаре"
 
     if t == "event":
-        return upsert_event(it)
+        return upsert_event(it, actor_id=author_id, source=source)
 
-    return apply_item(chat_id, it, source, message_id)
+    return apply_item(chat_id, it, source, message_id, author_id)
 
 
-def apply_item(chat_id, it, source, message_id=None):
+def apply_item(chat_id, it, source, message_id=None, author_id=None):
     info = chat_info(chat_id)
     t = it.get("type")
     owner = it.get("owner")
@@ -342,7 +350,7 @@ def apply_item(chat_id, it, source, message_id=None):
         if dup:
             return f'Уже есть {dup["id"]}.'
         conf = it.get("confidence", 1.0)
-        tid = db.add_task(title=it["title"], dept=dept, owner=owner, owner_user_id=(op or {}).get("user_id"),
+        tid = db.add_task(actor_id=author_id, title=it["title"], dept=dept, owner=owner, owner_user_id=(op or {}).get("user_id"),
                           due=it.get("due"), kr=it.get("kr"), source=source, chat_id=chat_id,
                           message_id=message_id or (it.get("evidence") or [None])[0], recurring=it.get("recurring"),
                           kind=kind, board=board, stream=stream, event_id=it.get("event_id"), project_id=it.get("project_id"),
@@ -363,14 +371,14 @@ def apply_item(chat_id, it, source, message_id=None):
             np = person_by_handle(it["new_owner"])
             f["owner"] = it["new_owner"]
             f["owner_user_id"] = (np or {}).get("user_id")
-        db.update_task(it["task_id"], **f)
+        db.update_task(it["task_id"], actor_id=author_id, source=source, **f)
         if f.get("status") == "done":
-            spawn_next_recurring(it["task_id"])
+            spawn_next_recurring(it["task_id"], actor_id=author_id)
         return f'Обновил {it["task_id"]}.'
     return ""
 
 
-def spawn_next_recurring(tid):
+def spawn_next_recurring(tid, actor_id=None):
     t = db.one("SELECT * FROM tasks WHERE id=?", tid)
     if not t or not t["recurring"]:
         return
@@ -382,40 +390,42 @@ def spawn_next_recurring(tid):
         nd = date(d.year + (d.month == 12), d.month % 12 + 1, min(int(arg or d.day), 28))
     else:
         return
-    db.add_task(title=t["title"], dept=t["dept"], owner=t["owner"], owner_user_id=t["owner_user_id"], due=nd.isoformat(),
+    db.add_task(actor_id=actor_id, title=t["title"], dept=t["dept"], owner=t["owner"], owner_user_id=t["owner_user_id"], due=nd.isoformat(),
                 kr=t["kr"], source=t["source"], chat_id=t["chat_id"], recurring=t["recurring"], kind="recurring",
                 board=t["board"], stream=t["stream"], event_id=t["event_id"], project_id=t["project_id"])
 
 
 # ---------- мероприятия ----------
-def upsert_event(it):
+def upsert_event(it, actor_id=None, source="chat"):
     eid = it.get("event_id")
     e = db.one("SELECT * FROM events WHERE id=?", eid) if eid else None
     new_date = it.get("date")
     if not e:
         if not it.get("title"):
             return ""
-        eid = db.next_event_id()
-        db.x("INSERT INTO events (id,title,date,month,kind,dept,status,note,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-             eid, it["title"], new_date, it.get("month") or (new_date or "")[:7] or None, it.get("event_kind") or "open",
-             it.get("dept") or "event", it.get("event_status") or "planned",
-             "проверить: записано ботом из чата" if it.get("confidence", 1) < REVIEW_CONF else None, now_iso())
+        event = db.ops.create("event", {
+            "title": it["title"], "date": new_date, "month": it.get("month") or (new_date or "")[:7] or None,
+            "kind": it.get("event_kind") or "open", "dept": it.get("dept") or "event",
+            "status": it.get("event_status") or "planned",
+            "note": "проверить: записано ботом из чата" if it.get("confidence", 1) < REVIEW_CONF else None,
+        }, actor_id=actor_id, source=source)
+        eid = event["id"]
         if new_date:
-            plan_event_tasks(eid)
+            plan_event_tasks(eid, actor_id=actor_id)
         return f"Мероприятие {eid} в календаре."
     f = {}
     if it.get("event_status") in EVENT_STATUS:
         f["status"] = it["event_status"]
     if it.get("month") and not new_date:
         f["month"] = it["month"]
-    if f:
-        db.x(f'UPDATE events SET {",".join(k + "=?" for k in f)} WHERE id=?', *f.values(), eid)
     if new_date and new_date != e["date"]:
-        set_event_date(eid, new_date)
+        set_event_date(eid, new_date, actor_id=actor_id, source=source, extra=f)
+    elif f:
+        db.ops.update("event", eid, f, actor_id=actor_id, source=source)
     return f"Мероприятие {eid} обновлено."
 
 
-def plan_event_tasks(eid):
+def plan_event_tasks(eid, actor_id=None):
     """Создаёт задачи подготовки по шаблону типа мероприятия (seed.json → event_templates)."""
     e = db.one("SELECT * FROM events WHERE id=?", eid)
     if not e or not e["date"] or db.one("SELECT 1 FROM tasks WHERE event_id=? AND source='template'", eid):
@@ -428,20 +438,24 @@ def plan_event_tasks(eid):
         note = f'шаблон: {step["offset"]:+d} дн.'
         if due < soonest and step["offset"] < 0:  # мероприятие назначено поздно: не создаём задачи сразу просроченными
             due, note = min(soonest, d), note + ", срок сжат"
-        db.add_task(title=f'{e["title"]}: {step["title"].lower()}', dept=step["dept"], due=due.isoformat(),
+        db.add_task(actor_id=actor_id, title=f'{e["title"]}: {step["title"].lower()}', dept=step["dept"], due=due.isoformat(),
                     source="template", kind="ops", board="dept", event_id=eid, note=note)
     return len(tpl)
 
 
-def set_event_date(eid, new_date):
+def set_event_date(eid, new_date, actor_id=None, source="command", extra=None):
     e = db.one("SELECT * FROM events WHERE id=?", eid)
     old = e["date"]
-    db.x("UPDATE events SET date=?, month=?, note=CASE WHEN note LIKE '%дат%' THEN NULL ELSE note END WHERE id=?", new_date, new_date[:7], eid)
+    changes = dict(extra or {})
+    changes.update({"date": new_date, "month": new_date[:7]})
+    if e["note"] and "дат" in e["note"]:
+        changes["note"] = None
+    db.ops.update("event", eid, changes, actor_id=actor_id, source=source)
     if not old:
-        return plan_event_tasks(eid)
+        return plan_event_tasks(eid, actor_id=actor_id)
     delta = date.fromisoformat(new_date) - date.fromisoformat(old)
     for t in db.q("SELECT * FROM tasks WHERE event_id=? AND source='template' AND status NOT IN ('done','cancelled') AND due IS NOT NULL", eid):
-        db.update_task(t["id"], due=(date.fromisoformat(t["due"]) + delta).isoformat())
+        db.update_task(t["id"], actor_id=actor_id, source=source, due=(date.fromisoformat(t["due"]) + delta).isoformat())
     return 0
 
 
@@ -504,7 +518,7 @@ async def cmd_newtask(update: Update, ctx):
         it = {"title": text[:120]}
     it["type"] = "task"
     it["confidence"] = 1.0
-    res = apply_item(m.chat_id, it, source="manual", message_id=m.message_id)
+    res = apply_item(m.chat_id, it, source="manual", message_id=m.message_id, author_id=m.from_user.id)
     tid = res.split()[-1].rstrip(".")
     t = db.one("SELECT * FROM tasks WHERE id=?", tid)
     if not t:
@@ -535,7 +549,11 @@ async def cmd_bind(update: Update, ctx):
         return await m.reply_text("Формат: /bind heads | leads | team <dept> | dept_heads <dept> | focus <dept>\nДепартаменты: " + depts_str())
     kind = ctx.args[0]
     dept = ctx.args[1] if len(ctx.args) > 1 else None
-    db.x("INSERT OR REPLACE INTO chats (chat_id,title,kind,dept) VALUES (?,?,?,?)", m.chat_id, m.chat.title, kind, dept)
+    data = {"title": m.chat.title, "kind": kind, "dept": dept}
+    if db.ops.get("chat", m.chat_id):
+        db.ops.update("chat", m.chat_id, data, actor_id=m.from_user.id, source="command")
+    else:
+        db.ops.create("chat", {"chat_id": m.chat_id, **data}, actor_id=m.from_user.id, source="command")
     await m.reply_text(f"Чат привязан: {kind}{' · ' + DEPTS.get(dept, dept) if dept else ''}.")
 
 
@@ -550,7 +568,7 @@ async def cmd_role(update: Update, ctx):
     if not p:
         return await m.reply_text("Не знаю этого человека: пусть напишет что-нибудь в любом рабочем чате.")
     dept = ctx.args[2] if len(ctx.args) > 2 else p["dept"]
-    db.x("UPDATE people SET role=?, dept=? WHERE user_id=?", ctx.args[1], dept, p["user_id"])
+    db.ops.update("person", p["user_id"], {"role": ctx.args[1], "dept": dept}, actor_id=m.from_user.id, source="command")
     await m.reply_text(f'{ctx.args[0]}: {ctx.args[1]} · {DEPTS.get(dept, "—")}')
     await refresh_dashboard()
 
@@ -590,43 +608,46 @@ async def cmd_set(update: Update, ctx, field):
         return await m.reply_text("Менять задачу может исполнитель, лид или руководство.")
     if t["board"] == "heads" and not is_head(m.from_user.id) and t["owner_user_id"] != m.from_user.id:
         return await m.reply_text("Задачи доски руководства меняют главные руководители.")
+    def save(**fields):
+        return db.update_task(tid, actor_id=m.from_user.id, source=f"command:{field}", **fields)
+
     arg = ctx.args[1] if len(ctx.args) > 1 else None
     if field == "done":
-        db.update_task(tid, status="done")
-        spawn_next_recurring(tid)
+        save(status="done")
+        spawn_next_recurring(tid, actor_id=m.from_user.id)
     elif field == "due":
         d = parse_date(arg)
         if not d:
             return await m.reply_text("Не понял дату. Пример: /due T105 20.12")
-        db.update_task(tid, due=d)
+        save(due=d)
     elif field == "owner":
         p = person_by_handle(arg)
-        db.update_task(tid, owner=arg, owner_user_id=(p or {}).get("user_id"))
+        save(owner=arg, owner_user_id=(p or {}).get("user_id"))
     elif field == "status":
         if arg not in STATUS_RU:
             return await m.reply_text(usage)
-        db.update_task(tid, status=arg)
+        save(status=arg)
     elif field == "kind":
         k = KIND_ALIASES.get(arg.lower())
         if not k:
             return await m.reply_text(usage)
-        db.update_task(tid, kind=k, recurring=t["recurring"] or ("weekly" if k == "recurring" else None))
+        save(kind=k, recurring=t["recurring"] or ("weekly" if k == "recurring" else None))
     elif field == "stream":
         if arg.lower() in ("нет", "none", "dept"):
-            db.update_task(tid, board="dept", stream=None)
+            save(board="dept", stream=None)
         else:
             s = STREAM_ALIASES.get(arg.lower())
             if not s:
                 return await m.reply_text(usage)
-            db.update_task(tid, board="heads", stream=s)
+            save(board="heads", stream=s)
     elif field == "dept":
         if arg not in DEPTS:
             return await m.reply_text("Департаменты: " + depts_str())
-        db.update_task(tid, dept=arg)
+        save(dept=arg)
     elif field == "drop":
-        db.update_task(tid, status="cancelled")
+        save(status="cancelled")
     elif field == "ok":
-        db.update_task(tid)
+        save()
     await m.reply_text(f"{tid} обновлена.")
     await refresh_dashboard()
 
@@ -653,17 +674,21 @@ async def cmd_event(update: Update, ctx):
         rest = a[1:-1] if kind == a[-1] else a[1:]
         d = parse_date(rest[-1])
         title = " ".join(rest[:-1] if d else rest)
-        res = upsert_event({"title": title, "date": d, "event_kind": kind, "event_status": "planned", "dept": "event"})
+        res = upsert_event({"title": title, "date": d, "event_kind": kind, "event_status": "planned", "dept": "event"},
+                           actor_id=m.from_user.id, source="command")
         n = db.one("SELECT COUNT(*) n FROM tasks WHERE event_id=(SELECT id FROM events WHERE title=? ORDER BY created_at DESC LIMIT 1)", title)["n"]
         await m.reply_text(f"{res} Задач подготовки по шаблону: {n}. Ответственных назначьте: /owner T… @ivan")
     elif a[0] == "date" and len(a) == 3:
         d = parse_date(a[2])
         if not d or not db.one("SELECT 1 FROM events WHERE id=?", a[1].upper()):
             return await m.reply_text("Пример: /event date E2 18.12")
-        n = set_event_date(a[1].upper(), d)
+        n = set_event_date(a[1].upper(), d, actor_id=m.from_user.id, source="command")
         await m.reply_text(f"Дата {a[1].upper()}: {fmt_date(d)}." + (f" Создано задач подготовки: {n}." if n else " Сроки задач подготовки сдвинуты."))
     elif a[0] == "status" and len(a) == 3 and a[2] in EVENT_STATUS:
-        db.x("UPDATE events SET status=? WHERE id=?", a[2], a[1].upper())
+        eid = a[1].upper()
+        if not db.ops.get("event", eid):
+            return await m.reply_text("Нет такого мероприятия.")
+        db.ops.update("event", eid, {"status": a[2]}, actor_id=m.from_user.id, source="command")
         await m.reply_text("Статус обновлён.")
     else:
         return await m.reply_text("Не понял. /help")
@@ -679,9 +704,16 @@ async def cmd_artifact(update: Update, ctx):
     dept = a[-1] if len(a) > 2 and a[-1] in DEPTS else None
     title = " ".join(a[1:-1] if dept else a[1:]) or None
     who = author(m.from_user.id)
-    added = collect_artifacts(m.chat_id, a[0], who, dept=dept, title=title, auto=False)
+    added = collect_artifacts(m.chat_id, a[0], who, dept=dept, title=title, auto=False, actor_id=m.from_user.id)
     if not added:  # уже был — обновляем название/направление
-        db.x("UPDATE artifacts SET title=COALESCE(?,title), dept=COALESCE(?,dept), auto=0 WHERE url=?", title, dept, a[0])
+        artifact = db.one("SELECT * FROM artifacts WHERE url=?", a[0])
+        if artifact:
+            changes = {"auto": 0}
+            if title is not None:
+                changes["title"] = title
+            if dept is not None:
+                changes["dept"] = dept
+            db.ops.update("artifact", artifact["id"], changes, actor_id=m.from_user.id, source="command")
     await m.reply_text("Артефакт сохранён.")
     await refresh_dashboard()
 

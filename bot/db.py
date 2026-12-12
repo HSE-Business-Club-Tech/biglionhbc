@@ -1,8 +1,12 @@
-"""SQLite-хранилище: сообщения, задачи, встречи, решения, люди, чаты."""
+"""SQLite-хранилище и идемпотентные миграции предметной модели."""
 import json
 import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+
+from .operations import ENTITIES, Operations
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chats (
@@ -16,7 +20,7 @@ CREATE TABLE IF NOT EXISTS people (
   username TEXT,
   name TEXT,
   dept TEXT,
-  role TEXT             -- head | lead | member
+  role TEXT             -- информационная роль, не уровень доступа
 );
 CREATE TABLE IF NOT EXISTS messages (
   chat_id INTEGER, message_id INTEGER, user_id INTEGER, ts TEXT, text TEXT,
@@ -49,7 +53,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   date TEXT, chat_id INTEGER, text TEXT, owner TEXT, due TEXT, task_id TEXT
 );
-CREATE TABLE IF NOT EXISTS suggestions (      -- то, что бот не применил сам: разбирается в чате руководителей
+CREATE TABLE IF NOT EXISTS suggestions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER, payload TEXT, created_at TEXT, state TEXT DEFAULT 'open'
 );
@@ -72,6 +76,188 @@ CREATE TABLE IF NOT EXISTS lead_reports (
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 """
 
+MODEL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS directions (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  state TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS ideas (
+  id TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  dept TEXT,
+  author_user_id INTEGER,
+  status TEXT NOT NULL DEFAULT 'new',
+  comments TEXT NOT NULL DEFAULT '[]',
+  project_id TEXT,
+  task_id TEXT,
+  event_id TEXT,
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  dept TEXT,
+  description TEXT,
+  owner TEXT,
+  owner_user_id INTEGER,
+  due TEXT,
+  status TEXT NOT NULL DEFAULT 'planned',
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS recurring_processes (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  dept TEXT,
+  owner TEXT,
+  owner_user_id INTEGER,
+  schedule TEXT NOT NULL,
+  checklist TEXT NOT NULL DEFAULT '[]',
+  relative_due TEXT,
+  state TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS followups (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  decisions TEXT NOT NULL DEFAULT '[]',
+  tasks TEXT NOT NULL DEFAULT '[]',
+  links TEXT NOT NULL DEFAULT '[]',
+  recipients TEXT NOT NULL DEFAULT '[]',
+  deliveries TEXT NOT NULL DEFAULT '[]',
+  state TEXT NOT NULL DEFAULT 'draft',
+  author_user_id INTEGER,
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS knowledge_items (
+  id TEXT PRIMARY KEY,
+  category TEXT,
+  question TEXT NOT NULL,
+  content TEXT NOT NULL,
+  dept TEXT,
+  source TEXT,
+  links TEXT NOT NULL DEFAULT '[]',
+  author_user_id INTEGER,
+  state TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS motivations (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  author_name TEXT,
+  text TEXT,
+  file_id TEXT,
+  tags TEXT NOT NULL DEFAULT '[]',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS sanctions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  date TEXT,
+  reason TEXT NOT NULL,
+  measure TEXT,
+  comment TEXT,
+  evidence TEXT,
+  state TEXT NOT NULL DEFAULT 'active',
+  author_user_id INTEGER,
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS metrics (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  value TEXT NOT NULL,
+  unit TEXT,
+  period TEXT,
+  source TEXT,
+  links TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS activity_stats (
+  id TEXT PRIMARY KEY,
+  chat_id INTEGER NOT NULL,
+  period_start TEXT NOT NULL,
+  period_end TEXT,
+  messages INTEGER,
+  active_users INTEGER,
+  voices INTEGER,
+  replies INTEGER,
+  payload TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  actor_id INTEGER,
+  source TEXT NOT NULL,
+  changes TEXT,
+  before TEXT,
+  after TEXT,
+  version INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_object ON audit_log(entity_type, entity_id, id);
+CREATE INDEX IF NOT EXISTS idx_ideas_dept ON ideas(dept, status);
+CREATE INDEX IF NOT EXISTS idx_projects_dept ON projects(dept, status);
+CREATE INDEX IF NOT EXISTS idx_followups_meeting ON followups(meeting_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_meetings_uid ON meetings(uid);
+"""
+
+# Добавление колонки через ALTER TABLE не затрагивает существующие записи.
+COLUMN_MIGRATIONS = {
+    "chats": {
+        "mode": "TEXT DEFAULT 'commands'", "created_at": "TEXT", "updated_at": "TEXT",
+        "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+    "people": {
+        "email": "TEXT", "roles": "TEXT DEFAULT '[]'", "departments": "TEXT DEFAULT '[]'",
+        "contacts": "TEXT", "notes": "TEXT", "created_at": "TEXT", "updated_at": "TEXT",
+        "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+    "tasks": {
+        "created_by": "INTEGER", "updated_by": "INTEGER", "updated_at": "TEXT",
+        "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+    "meetings": {
+        "uid": "TEXT", "dept": "TEXT", "project_id": "TEXT", "status": "TEXT DEFAULT 'planned'",
+        "closure_state": "TEXT DEFAULT 'neutral'", "created_by": "INTEGER", "updated_by": "INTEGER",
+        "created_at": "TEXT", "updated_at": "TEXT", "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+    "events": {
+        "created_by": "INTEGER", "updated_by": "INTEGER", "updated_at": "TEXT",
+        "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+    "artifacts": {
+        "object_type": "TEXT", "object_id": "TEXT", "source": "TEXT", "created_at": "TEXT",
+        "updated_at": "TEXT", "version": "INTEGER NOT NULL DEFAULT 1",
+    },
+}
+
 
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
@@ -80,23 +266,55 @@ def now_iso() -> str:
 class DB:
     def __init__(self, path: str):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
         self.c = sqlite3.connect(path, check_same_thread=False)
         self.c.row_factory = sqlite3.Row
         self.c.executescript(SCHEMA)
+        self._migrate()
+        self.ops = Operations(self)
+
+    def _migrate(self):
+        for table, columns in COLUMN_MIGRATIONS.items():
+            existing = {r["name"] for r in self.c.execute(f"PRAGMA table_info({table})")}
+            for name, declaration in columns.items():
+                if name not in existing:
+                    self.c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+        self.c.executescript(MODEL_SCHEMA)
+        self.c.execute("UPDATE meetings SET uid='M'||id WHERE uid IS NULL")
+        self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
+        self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
+        self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
+        self.c.execute("PRAGMA user_version=2")
         self.c.commit()
+
+    @contextmanager
+    def transaction(self):
+        """Единая транзакция для изменения объекта и записи аудита."""
+        with self.lock:
+            self.c.execute("BEGIN IMMEDIATE")
+            try:
+                yield self.c
+            except Exception:
+                self.c.rollback()
+                raise
+            else:
+                self.c.commit()
 
     # --- общие ---
     def q(self, sql, *a):
-        return [dict(r) for r in self.c.execute(sql, a).fetchall()]
+        with self.lock:
+            return [dict(r) for r in self.c.execute(sql, a).fetchall()]
 
     def one(self, sql, *a):
-        r = self.c.execute(sql, a).fetchone()
-        return dict(r) if r else None
+        with self.lock:
+            r = self.c.execute(sql, a).fetchone()
+            return dict(r) if r else None
 
     def x(self, sql, *a):
-        cur = self.c.execute(sql, a)
-        self.c.commit()
-        return cur
+        with self.lock:
+            cur = self.c.execute(sql, a)
+            self.c.commit()
+            return cur
 
     def kv_get(self, k, default=None):
         r = self.one("SELECT v FROM kv WHERE k=?", k)
@@ -107,6 +325,12 @@ class DB:
 
     # --- seed из стратегии ---
     def seed(self, seed: dict):
+        # Направления синхронизируются и для баз, которые были заполнены раньше.
+        for d in seed.get("departments", []):
+            self.x(
+                "INSERT OR IGNORE INTO directions (code,name,description,state,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                d["id"], d["name"], d.get("description"), "active", now_iso(), now_iso(),
+            )
         if self.kv_get("seeded"):
             return
         for t in seed["tasks"]:
@@ -123,45 +347,32 @@ class DB:
                    e.get("place"), e.get("note"), e.get("src"), now_iso())
         self.kv_set("seeded", True)
 
-    # --- задачи ---
+    # --- задачи: совместимые методы делегируют единому слою ---
     def next_task_id(self) -> str:
         n = self.kv_get("task_seq", 100) + 1
         self.kv_set("task_seq", n)
         return f"T{n}"
 
-    def add_task(self, **f) -> str:
-        tid = f.get("id") or self.next_task_id()
-        kind = f.get("kind") or ("recurring" if f.get("recurring") else "ops")
-        self.x(
-            """INSERT INTO tasks (id,title,dept,owner,owner_user_id,status,confirmed,due,kr,source,chat_id,message_id,recurring,
-                                kind,board,stream,event_id,project_id,confidence,needs_review,note,created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            tid, f["title"], f.get("dept"), f.get("owner"), f.get("owner_user_id"), f.get("status", "todo"), 1,
-            f.get("due"), f.get("kr"), f.get("source", "chat"), f.get("chat_id"), f.get("message_id"), f.get("recurring"),
-            kind, f.get("board") or "dept", f.get("stream"), f.get("event_id"), f.get("project_id"),
-            f.get("confidence"), int(bool(f.get("needs_review"))), f.get("note"), now_iso(),
-        )
-        return tid
+    def add_task(self, actor_id=None, **f) -> str:
+        data = {key: value for key, value in f.items() if key in ENTITIES["task"].fields or key == "id"}
+        data["kind"] = f.get("kind") or ("recurring" if f.get("recurring") else "ops")
+        source = f.get("source", "chat")
+        obj = self.ops.create("task", data, actor_id=actor_id, source=source)
+        return obj["id"]
 
     def next_event_id(self) -> str:
         n = self.kv_get("event_seq", 100) + 1
         self.kv_set("event_seq", n)
         return f"E{n}"
 
-    def update_task(self, tid: str, **f):
-        t = self.one("SELECT * FROM tasks WHERE id=?", tid)
-        if not t:
+    def update_task(self, tid: str, actor_id=None, source="manual", expected_version=None, **f):
+        if not self.ops.get("task", tid):
             return False
-        if "due" in f and f["due"] and t["due"] and f["due"] != t["due"]:
-            hist = json.loads(t["due_history"] or "[]")
-            hist.append({"from": t["due"], "to": f["due"], "at": now_iso()})
-            f["due_history"] = json.dumps(hist)
-        if f.get("status") == "done" and t["status"] != "done":
-            f["done_at"] = now_iso()
         f["confirmed"] = 1
         f.setdefault("needs_review", 0)
-        sets = ",".join(f"{k}=?" for k in f)
-        self.x(f"UPDATE tasks SET {sets} WHERE id=?", *f.values(), tid)
+        self.ops.update(
+            "task", tid, f, actor_id=actor_id, source=source, expected_version=expected_version,
+        )
         return True
 
     def open_tasks(self, dept=None, board=None):
