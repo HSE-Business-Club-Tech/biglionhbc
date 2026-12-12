@@ -146,6 +146,51 @@ footer{color:var(--muted);font-size:var(--text-xs);padding-bottom:var(--space-8)
   .kanban{grid-template-columns:repeat(5,82vw)}
 }
 
+/* users */
+.users-toolbar{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap;margin-bottom:var(--space-4)}
+.user-search{flex:1 1 260px;max-width:560px}
+.user-search input{width:100%}
+.users-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);align-items:start}
+.users-layout.editing{grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr)}
+.users-list{overflow:hidden}
+.user-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-3);align-items:center;width:100%;min-height:68px;padding:var(--space-3) var(--space-4);border:0;border-bottom:1px solid var(--divider);background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background var(--t)}
+.user-row:last-child{border-bottom:0}
+.user-row:hover{background:var(--surface-2)}
+.user-row.active{background:var(--primary-hl)}
+.user-row .nm{font-weight:600;display:block}
+.user-row .meta2{display:block;color:var(--muted);font-size:var(--text-xs);margin-top:2px;overflow-wrap:anywhere}
+.user-editor{padding:var(--space-5);position:sticky;top:72px}
+.user-editor-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-3);margin-bottom:var(--space-4)}
+.user-editor-head h3{margin:0;font-size:var(--text-base)}
+.user-identity{color:var(--muted);font-size:var(--text-xs);margin-top:2px;overflow-wrap:anywhere}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)}
+.field{display:grid;gap:var(--space-1);min-width:0}
+.field.full{grid-column:1/-1}
+.field>span,.field legend{font-size:var(--text-xs);font-weight:600;color:var(--muted)}
+.field input,.field select,.field textarea,.user-search input{width:100%;min-height:44px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);font:inherit;font-size:1rem;padding:var(--space-2) var(--space-3);transition:border-color var(--t),box-shadow var(--t)}
+.field textarea{min-height:88px;resize:vertical}
+.field input:focus,.field select:focus,.field textarea:focus,.user-search input:focus{border-color:var(--primary);outline:3px solid rgba(15,45,105,.14);outline-offset:1px}
+.fieldset{border:0;padding:0;margin:0;min-width:0}
+.direction-checks{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-1) var(--space-3);margin-top:var(--space-2)}
+.direction-check{display:flex;align-items:center;gap:var(--space-2);min-height:44px;font-size:var(--text-xs);cursor:pointer}
+.direction-check input{width:18px;height:18px;accent-color:var(--primary)}
+.btn{min-height:44px;border:1px solid transparent;border-radius:var(--radius-md);padding:var(--space-2) var(--space-4);font:inherit;font-weight:600;cursor:pointer;transition:background var(--t),border-color var(--t),color var(--t)}
+.btn.primary{background:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.secondary{background:var(--surface);border-color:var(--border);color:var(--text)}
+.btn.secondary:hover{border-color:var(--primary);color:var(--primary)}
+.btn.icon{width:44px;padding:0;font-size:1.25rem;font-weight:400}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn:focus-visible,.user-row:focus-visible,.chip:focus-visible,.seg button:focus-visible{outline:3px solid rgba(15,45,105,.28);outline-offset:2px}
+.form-actions{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-5)}
+.form-feedback{padding:var(--space-3) var(--space-4);border-radius:var(--radius-md);margin-bottom:var(--space-4);font-size:var(--text-xs);overflow-wrap:anywhere}
+.form-feedback:empty{display:none}
+.form-feedback.success{background:var(--success-hl);color:var(--success)}
+.form-feedback.error{background:var(--error-hl);color:var(--error)}
+.form-feedback.busy{background:var(--primary-hl);color:var(--primary)}
+@media (max-width:900px){.users-layout.editing{grid-template-columns:1fr}.user-editor{position:static}}
+@media (max-width:560px){.form-grid,.direction-checks{grid-template-columns:1fr}.users-toolbar{align-items:stretch}.users-toolbar .btn{width:100%}}
+
 /* views */
 .view{display:none}.view.on{display:block}
 .seg{display:inline-flex;background:var(--offset);border-radius:var(--radius-md);padding:3px;gap:2px;flex-wrap:wrap}
@@ -231,6 +276,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     <a href="#heads" data-v="heads">Руководство</a>
     <a href="#events" data-v="events">Мероприятия</a>
     <a href="#depts" data-v="depts">Департаменты</a>
+    <a href="#users" data-v="users">Пользователи</a>
     <a href="#rhythm" data-v="rhythm">Ритм и отчёты</a>
   </div>
 </nav>
@@ -291,7 +337,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
       <div class="card pad">
         <div class="calhd"><button class="ib" id="calPrev" aria-label="Предыдущий месяц">‹</button><h3 id="calTitle"></h3><button class="ib" id="calNext" aria-label="Следующий месяц">›</button><span class="hint" id="calNote" style="color:var(--muted);font-size:var(--text-xs)"></span></div>
         <div class="cal" id="cal"></div>
-        <div class="legend"><span><span class="tag ev">мероприятие</span></span><span>— срок задачи подготовки</span><span>Даты встреч команды — в Google Календаре</span></div>
+        <div class="legend"><span><span class="tag ev">мероприятие</span></span><span>— срок задачи подготовки</span><span>Даты встреч команды — в Яндекс Календаре</span></div>
       </div>
     </section>
     <section>
@@ -313,10 +359,44 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     <section id="deptPage" hidden></section>
   </div>
 
+  <!-- ПОЛЬЗОВАТЕЛИ -->
+  <div class="view" id="v-users">
+    <section>
+      <div class="sh"><h2>Пользователи</h2><span class="hint" id="usersCount">Загрузка…</span></div>
+      <div class="users-toolbar">
+        <label class="user-search"><span hidden>Поиск участников</span><input id="userSearch" type="search" placeholder="Имя, @username, email или направление" autocomplete="off"></label>
+        <button class="btn secondary" type="button" id="usersRefresh">Обновить список</button>
+      </div>
+      <div class="form-feedback" id="usersFeedback" role="status" aria-live="polite"></div>
+      <div class="users-layout" id="usersLayout">
+        <div class="card users-list" id="usersList" aria-label="Список участников"><div class="empty">Загружаем участников…</div></div>
+        <form class="card user-editor" id="userForm" hidden autocomplete="off">
+          <div class="user-editor-head">
+            <div><h3>Карточка участника</h3><div class="user-identity" id="userIdentity"></div></div>
+            <button class="btn secondary icon" type="button" id="userClose" aria-label="Закрыть карточку">×</button>
+          </div>
+          <input type="hidden" id="userVersion">
+          <div class="form-grid">
+            <label class="field"><span>Отображаемое имя</span><input id="userName" maxlength="200" placeholder="Имя и фамилия"></label>
+            <label class="field"><span>Email для приглашений</span><input id="userEmail" type="email" maxlength="254" placeholder="name@example.ru"></label>
+            <label class="field"><span>Основное направление</span><select id="userDept"></select></label>
+            <label class="field"><span>Информационная роль</span><select id="userRole"><option value="">Не указана</option><option value="lead">Лид направления</option><option value="head">Главный руководитель</option><option value="member">Участник</option></select></label>
+            <fieldset class="field full fieldset"><legend>Дополнительные направления</legend><div class="direction-checks" id="userDepartments"></div></fieldset>
+            <label class="field full"><span>Контакты</span><textarea id="userContacts" maxlength="2000" placeholder="Телефон, рабочий email или другие способы связи"></textarea></label>
+            <label class="field full"><span>Примечания</span><textarea id="userNotes" maxlength="5000" placeholder="Что полезно знать об участнике"></textarea></label>
+          </div>
+          <div class="form-feedback" id="userFormFeedback" role="status" aria-live="polite"></div>
+          <div class="form-actions"><button class="btn primary" type="submit" id="userSave">Сохранить</button><button class="btn secondary" type="button" id="userReset">Отменить изменения</button></div>
+          <p class="foot">Telegram ID и username заполняются ботом автоматически. Email используется только для персональных календарных приглашений. Если адрес появился здесь, бот сам повторит недоставленные приглашения.</p>
+        </form>
+      </div>
+    </section>
+  </div>
+
   <!-- РИТМ -->
   <div class="view" id="v-rhythm">
     <section>
-      <div class="sh"><h2>Встречи и поручения</h2><span class="hint">Google Календарь и решения из чатов</span></div>
+      <div class="sh"><h2>Встречи и поручения</h2><span class="hint">Яндекс Календарь и решения из чатов</span></div>
       <div class="grid2">
         <div class="card pad"><h3>Ближайшие встречи</h3><ul class="list" id="meetings"></ul></div>
         <div class="card pad"><h3>Регулярные циклы</h3><ul class="list tl3" id="recurring"></ul></div>
@@ -338,7 +418,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
         <div class="card step"><div class="n">01</div><div class="h">Чаты и планёрки</div><div class="b">Бот молча читает рабочие чаты и итоги еженедельной планёрки лидов.</div></div>
         <div class="card step"><div class="n">02</div><div class="h">Сам записывает</div><div class="b">Поручения, встречи, мероприятия, решения и смену статусов, а также ссылки на рабочие файлы.</div></div>
         <div class="card step"><div class="n">03</div><div class="h">Вручную</div><div class="b"><span class="cmd">/newtask</span> — задача свободным текстом. Спорные записи — на разбор руководству.</div></div>
-        <div class="card step"><div class="n">04</div><div class="h">Календарь и доски</div><div class="b">Встречи — в Google Календарь, задачи и мероприятия — на эту страницу.</div></div>
+        <div class="card step"><div class="n">04</div><div class="h">Календарь и доски</div><div class="b">Встречи — в Яндекс Календарь, задачи и мероприятия — на эту страницу.</div></div>
         <div class="card step"><div class="n">05</div><div class="h">Чат руководителей</div><div class="b">Утренние напоминания, сводка к планёрке, отчёт по лидам раз в месяц.</div></div>
       </div>
     </section>
@@ -348,6 +428,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
 </main>
 
 <script src="data.js"></script>
+<script src="users.js"></script>
 <script>
 (function(){
   const D = window.CLUB_DATA;
@@ -636,6 +717,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     if (!$('v-'+v)) { v = 'overview'; h = 'overview'; }
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-'+v));
     document.querySelectorAll('#tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
+    $('notice').hidden = v === 'users';
     const isDept = h.startsWith('dept/');
     $('deptList').hidden = isDept; $('deptPage').hidden = !isDept;
     if (isDept) renderDept(h.slice(5));

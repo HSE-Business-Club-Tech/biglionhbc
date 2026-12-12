@@ -6,6 +6,10 @@ services:
       context: .
     restart: unless-stopped
     init: true
+    environment:
+      # API доступно только внутренней сети Compose, наружу порт не публикуется.
+      DASHBOARD_API_HOST: 0.0.0.0
+      DASHBOARD_API_PORT: "8081"
     security_opt:
       - no-new-privileges:true
     volumes:
@@ -30,6 +34,7 @@ services:
       - 127.0.0.1:8080:80
     volumes:
       - ./dashboard:/usr/share/nginx/html:ro
+      - ./dashboard/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     logging:
       driver: json-file
       options:

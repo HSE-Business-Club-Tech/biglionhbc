@@ -54,3 +54,5 @@ dashboard:
   dir: dashboard                          # сюда пишется data.js
   git_push: false                         # true — коммитить data.js и пушить (GitHub Pages)
   url: "https://..."                      # ссылка для /dashboard и сводок
+  api_host: 127.0.0.1                     # внутренний API карточек; Compose задаёт 0.0.0.0 через env
+  api_port: 8081                          # наружу не публиковать; nginx проксирует /api/ внутри Compose

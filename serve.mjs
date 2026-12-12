@@ -5,6 +5,7 @@ import http from 'node:http';
 import { readFile, writeFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { proxyUsersApi, startUsersApi } from './dev-users-api.mjs';
 
 const BASE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(BASE, 'dashboard');
@@ -89,10 +90,14 @@ async function writeConfig(data) {
   await writeFile(CONFIG, text, 'utf-8');
 }
 
+let usersApi;
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
 
+    if (url.pathname === '/api/users' || url.pathname.startsWith('/api/users/')) {
+      return proxyUsersApi(req, res, url, usersApi.port);
+    }
     if (url.pathname === '/setup') {
       const body = await readFile(path.join(BASE, 'setup.html'));
       return send(res, 200, body, 'text/html; charset=utf-8');
@@ -124,7 +129,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, host, () => {
-  console.log(`Дашборд Бизнес-клуба ВШЭ: http://localhost:${port}/`);
-  console.log(`Настройка «Большого Льва»: http://localhost:${port}/setup`);
+async function start() {
+  usersApi = await startUsersApi(BASE, args);
+  server.listen(port, host, () => {
+    console.log(`Дашборд Бизнес-клуба ВШЭ: http://localhost:${port}/`);
+    console.log(`Настройка «Большого Льва»: http://localhost:${port}/setup`);
+  });
+}
+
+function shutdown() {
+  usersApi?.stop();
+  server.closeAllConnections();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1000).unref();
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+process.on('exit', () => usersApi?.stop());
+
+start().catch(error => {
+  console.error(error);
+  usersApi?.stop();
+  process.exit(1);
 });

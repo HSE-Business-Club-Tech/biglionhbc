@@ -29,6 +29,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 
 from . import export as exporter
 from .db import DB, now_iso
+from .dashboard_api import DashboardAPIServer
 from .gcal import Calendar
 from .invitations import InvitationMailer
 from .llm import LLM
@@ -1512,7 +1513,23 @@ def main():
     j.run_daily(daily_reminders, time=time(s.get("reminder_hour", 10), 0, tzinfo=TZ))
     j.run_daily(weekly_digest, time=time(s.get("digest_hour", 10), 0, tzinfo=TZ), days=(s.get("digest_weekday", 1),))
     j.run_monthly(monthly_reports, when=time(11, 0, tzinfo=TZ), day=1)
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+    dashboard_cfg = CFG.get("dashboard", {})
+    api_server = None
+    try:
+        api_server = DashboardAPIServer(
+            db, meeting_service,
+            host=os.environ.get("DASHBOARD_API_HOST", dashboard_cfg.get("api_host", "127.0.0.1")),
+            port=int(os.environ.get("DASHBOARD_API_PORT", dashboard_cfg.get("api_port", 8081))),
+        ).start()
+    except Exception:
+        # Ошибка дополнительного интерфейса не должна останавливать Telegram-бота.
+        log.exception("Dashboard users API did not start")
+    try:
+        app.run_polling(allowed_updates=Update.ALL_TYPES)
+    finally:
+        if api_server:
+            api_server.stop()
 
 
 if __name__ == "__main__":

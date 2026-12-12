@@ -172,9 +172,9 @@ class MeetingService:
             self._review(updated["uid"], reason)
         return updated
 
-    async def retry_invitations(self, meeting_id, actor_id=None):
+    async def retry_invitations(self, meeting_id, actor_id=None, source="review:meeting"):
         meeting = self.db.ops.require("meeting", meeting_id)
-        return await self._setup_calendar_and_invitations(meeting, actor_id, "review:meeting", resend=False)
+        return await self._setup_calendar_and_invitations(meeting, actor_id, source, resend=False)
 
     async def reschedule(self, meeting_id, start, end, actor_id=None):
         meeting = self.db.ops.require("meeting", meeting_id)

@@ -1,0 +1,284 @@
+"""HTTP API раздела «Пользователи» дашборда.
+
+Использует общий Operations-слой бота: версии, аудит и блокировки SQLite сохраняются.
+В production сервер запускается внутри bot.main и доступен только через nginx.
+Отдельный запуск модуля нужен локальному предпросмотру serve.mjs и не запускает polling.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import yaml
+
+from .db import DB
+from .gcal import Calendar
+from .invitations import InvitationMailer
+from .meetings import MeetingService
+from .operations import ConflictError, NotFoundError, ValidationError
+
+log = logging.getLogger("clubbot.dashboard")
+ROOT = Path(__file__).resolve().parent.parent
+EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+TEXT_FIELDS = {
+    "name": 200,
+    "email": 254,
+    "dept": 80,
+    "role": 80,
+    "contacts": 2000,
+    "notes": 5000,
+}
+LIST_FIELDS = {"departments", "roles"}
+
+
+def _text(value, field):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValidationError(f"Поле {field} должно быть строкой.")
+    result = value.strip()
+    if len(result) > TEXT_FIELDS[field]:
+        raise ValidationError(f"Поле {field} слишком длинное.")
+    return result or None
+
+
+def _string_list(value, field):
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 50:
+        raise ValidationError(f"Поле {field} должно быть списком не более чем из 50 значений.")
+    result = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip() or len(item.strip()) > 80:
+            raise ValidationError(f"Некорректное значение в поле {field}.")
+        if item.strip() not in result:
+            result.append(item.strip())
+    return result
+
+
+class UserDirectory:
+    def __init__(self, db: DB, meeting_service: MeetingService):
+        self.db = db
+        self.meeting_service = meeting_service
+
+    def payload(self, search=""):
+        users = self.db.ops.list("person", limit=5000)
+        needle = (search or "").strip().casefold()
+        if needle:
+            users = [user for user in users if needle in " ".join(str(user.get(key) or "") for key in (
+                "name", "username", "email", "dept", "role", "contacts", "notes",
+            )).casefold()]
+        directions = [item for item in self.db.ops.list("direction", limit=500) if item.get("state") == "active"]
+        return {"users": users, "directions": directions}
+
+    def _validate_directions(self, changes):
+        codes = set()
+        if "dept" in changes and changes["dept"]:
+            codes.add(changes["dept"])
+        codes.update(changes.get("departments") or [])
+        for code in codes:
+            direction = self.db.ops.get("direction", code)
+            if not direction or direction.get("state") != "active":
+                raise ValidationError(f"Неизвестное или архивное направление: {code}")
+
+    async def update_user(self, user_id, data):
+        if not isinstance(data, dict) or isinstance(data.get("version"), bool):
+            raise ValidationError("Некорректные данные карточки.")
+        version = data.get("version")
+        if not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию карточки.")
+        current = self.db.ops.require("person", user_id)
+        changes = {}
+        for field in TEXT_FIELDS:
+            if field in data:
+                changes[field] = _text(data[field], field)
+        for field in LIST_FIELDS:
+            if field in data:
+                changes[field] = _string_list(data[field], field)
+        if "email" in changes and changes["email"]:
+            changes["email"] = changes["email"].lower()
+            if not EMAIL_RE.fullmatch(changes["email"]):
+                raise ValidationError("Введите корректный email или оставьте поле пустым.")
+        self._validate_directions(changes)
+        updated = self.db.ops.update(
+            "person", user_id, changes, source="dashboard:users", expected_version=version,
+        )
+        retries = await self._retry_missing_invitations(current, updated)
+        return {"user": updated, "invitations": retries}
+
+    async def _retry_missing_invitations(self, previous, updated):
+        username = (updated.get("username") or "").casefold()
+        if not username or not updated.get("email"):
+            return []
+        results = []
+        for meeting in self.db.ops.list("meeting", limit=5000):
+            if meeting.get("status") == "cancelled":
+                continue
+            waiting = [item for item in meeting.get("invitations") or []
+                       if (item.get("handle") or "").lstrip("@").casefold() == username
+                       and item.get("state") != "sent"]
+            if not waiting:
+                continue
+            try:
+                retried = await self.meeting_service.retry_invitations(
+                    meeting["uid"], source="dashboard:users",
+                )
+                issues = [item for item in retried.get("invitations") or [] if item.get("state") != "sent"]
+                if retried.get("calendar_error"):
+                    issues.append({"error": retried["calendar_error"]})
+                ok = not issues
+                results.append({
+                    "meeting_id": meeting["uid"], "ok": ok,
+                    "error": None if ok else "; ".join(item.get("error") or item.get("state", "ошибка") for item in issues),
+                })
+                if ok:
+                    self._close_meeting_reviews(meeting["uid"])
+            except Exception as exc:  # карточка уже сохранена; ошибка доставки возвращается отдельно
+                log.warning("Invitation retry for %s failed: %s", meeting["uid"], exc)
+                results.append({"meeting_id": meeting["uid"], "ok": False, "error": str(exc)[:300]})
+        return results
+
+    def _close_meeting_reviews(self, meeting_id):
+        for suggestion in self.db.q("SELECT id,payload FROM suggestions WHERE state='open'"):
+            try:
+                item = json.loads(suggestion["payload"]).get("item", {})
+            except (TypeError, ValueError):
+                continue
+            if item.get("type") == "meeting_invitations" and item.get("meeting_id") == meeting_id:
+                self.db.x("UPDATE suggestions SET state='done' WHERE id=?", suggestion["id"])
+
+
+class DashboardAPIServer:
+    def __init__(self, db, meeting_service, host="127.0.0.1", port=8081, directory=None):
+        self.directory = directory or UserDirectory(db, meeting_service)
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = "BigLionUsers/1.0"
+
+            def log_message(self, fmt, *args):
+                log.info("dashboard API: " + fmt, *args)
+
+            def _json(self, code, payload):
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _origin_allowed(self):
+                origin = self.headers.get("Origin")
+                return not origin or urlparse(origin).netloc == self.headers.get("Host", "")
+
+            def _body(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                if length > 64 * 1024:
+                    raise ValidationError("Слишком большой запрос.")
+                return json.loads(self.rfile.read(length) or b"{}")
+
+            def do_GET(self):
+                try:
+                    parsed = urlparse(self.path)
+                    if parsed.path == "/api/health":
+                        return self._json(200, {"ok": True})
+                    if parsed.path != "/api/users":
+                        return self._json(404, {"error": "Раздел не найден."})
+                    search = parse_qs(parsed.query).get("search", [""])[0]
+                    return self._json(200, api.payload(search))
+                except Exception:
+                    log.exception("Dashboard GET failed")
+                    return self._json(500, {"error": "Не удалось загрузить пользователей."})
+
+            def do_PUT(self):
+                try:
+                    if not self._origin_allowed():
+                        return self._json(403, {"error": "Запрос с другого источника отклонён."})
+                    match = re.fullmatch(r"/api/users/(\d+)", urlparse(self.path).path)
+                    if not match:
+                        return self._json(404, {"error": "Пользователь не найден."})
+                    result = api.update(int(match.group(1)), self._body())
+                    return self._json(200, result)
+                except ConflictError as exc:
+                    return self._json(409, {"error": str(exc), "current": exc.current})
+                except (ValidationError, NotFoundError) as exc:
+                    code = 404 if isinstance(exc, NotFoundError) else 400
+                    return self._json(code, {"error": str(exc)})
+                except (ValueError, TypeError, json.JSONDecodeError):
+                    return self._json(400, {"error": "Некорректный JSON-запрос."})
+                except Exception:
+                    log.exception("Dashboard PUT failed")
+                    return self._json(500, {"error": "Не удалось сохранить карточку."})
+
+        self.httpd = ThreadingHTTPServer((host, int(port)), Handler)
+        self.httpd.daemon_threads = True
+        self.thread = None
+
+    @property
+    def host(self):
+        return self.httpd.server_address[0]
+
+    @property
+    def port(self):
+        return self.httpd.server_address[1]
+
+    def payload(self, search=""):
+        return self.directory.payload(search)
+
+    def update(self, user_id, data):
+        return asyncio.run(self.directory.update_user(user_id, data))
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return self
+        self.thread = threading.Thread(target=self.httpd.serve_forever, name="dashboard-api", daemon=True)
+        self.thread.start()
+        log.info("Dashboard users API: http://%s:%s", self.host, self.port)
+        return self
+
+    def stop(self):
+        if self.thread and self.thread.is_alive():
+            self.httpd.shutdown()
+            self.thread.join(timeout=5)
+        self.httpd.server_close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Локальный API пользователей дашборда")
+    parser.add_argument("--host", default=os.environ.get("DASHBOARD_API_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("DASHBOARD_API_PORT", "8081")))
+    parser.add_argument("--db-path", default=os.environ.get("DASHBOARD_DB_PATH"))
+    parser.add_argument("--no-network", action="store_true", help="Запретить CalDAV и SMTP для безопасной проверки")
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    db = DB(args.db_path or cfg.get("db_path", str(ROOT / "data" / "club.db")))
+    db.seed(json.loads((ROOT / "bot" / "seed.json").read_text(encoding="utf-8")))
+    tz = cfg.get("timezone", "Europe/Moscow")
+    caldav_cfg = {} if args.no_network else cfg.get("caldav", {})
+    smtp_cfg = {} if args.no_network else cfg.get("smtp", {})
+    service = MeetingService(
+        db, Calendar(caldav_cfg, tz), InvitationMailer(smtp_cfg, tz), tz, cfg=cfg.get("meetings", {}),
+    )
+    server = DashboardAPIServer(db, service, args.host, args.port).start()
+    print(f"API пользователей: http://{server.host}:{server.port}", flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+
+
+if __name__ == "__main__":
+    main()
