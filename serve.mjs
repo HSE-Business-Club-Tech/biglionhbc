@@ -47,26 +47,49 @@ function sendJson(res, code, obj) {
 }
 
 // --- config.yaml: читаем и обновляем только известные поля, комментарии сохраняются ---
-function cfgValue(text, re) {
-  const m = text.match(re);
-  if (!m) return '';
-  return m[1].trim().replace(/^"|"$/g, '');
+function configSection(text, section) {
+  const header = new RegExp(`^${section}:[^\n]*\n`, 'm').exec(text);
+  if (!header) return null;
+  const start = header.index + header[0].length;
+  const rest = text.slice(start);
+  const next = /^[A-Za-z_][\w-]*:/m.exec(rest);
+  const end = next ? start + next.index : text.length;
+  return { start, end, body: text.slice(start, end) };
 }
+
+function sectionValue(text, section, key) {
+  const part = configSection(text, section);
+  const m = part?.body.match(new RegExp(`^[ \t]*${key}:\\s*"(.*)"`, 'm'));
+  return m ? m[1].trim() : '';
+}
+
+function setSectionValue(text, section, key, line) {
+  const part = configSection(text, section);
+  if (!part) return text;
+  const re = new RegExp(`^[ \t]*${key}:.*$`, 'm');
+  const body = re.test(part.body) ? part.body.replace(re, line) : line + '\n' + part.body;
+  return text.slice(0, part.start) + body + text.slice(part.end);
+}
+
 const CFG_FIELDS = [
   { key: 'telegram_token', re: /^telegram_token:\s*"(.*)"/m },
   { key: 'admins', re: /^admins:\s*\[(.*?)\]/m },
-  { key: 'llm_api_key', re: /^(\s*)api_key:\s*"(.*)"/m, group: 2 },
-  { key: 'llm_project', re: /^(\s*)project:\s*"(.*)"/m, group: 2 },
-  { key: 'calendar_id', re: /^(\s*)calendar_id:\s*"(.*)"/m, group: 2 },
-  { key: 'dashboard_url', re: /^(\s*)url:\s*"(.*)"/m, group: 2 },
+  { key: 'llm_api_key', section: 'llm', field: 'api_key' },
+  { key: 'llm_project', section: 'llm', field: 'project' },
+  { key: 'speechkit_api_key', section: 'speechkit', field: 'api_key' },
+  { key: 'calendar_id', section: 'caldav', field: 'calendar_id' },
+  { key: 'dashboard_url', section: 'dashboard', field: 'url' },
 ];
 
 async function readConfig() {
   const text = await readFile(CONFIG, 'utf-8').catch(() => '');
   const out = {};
   for (const f of CFG_FIELDS) {
-    const m = text.match(f.re);
-    out[f.key] = m ? m[f.group || 1].trim() : '';
+    if (f.section) out[f.key] = sectionValue(text, f.section, f.field);
+    else {
+      const m = text.match(f.re);
+      out[f.key] = m ? m[1].trim() : '';
+    }
   }
   return out;
 }
@@ -81,12 +104,21 @@ async function writeConfig(data) {
   set(/^telegram_token:.*$/m, `telegram_token: ${yamlStr(data.telegram_token)}`);
   const admin = String(data.admins || '').replace(/\D/g, '');
   set(/^admins:.*$/m, `admins: ${admin ? '[' + admin + ']' : '[]'}`);
-  set(/^(\s*)api_key:.*$/m, `$1api_key: ${yamlStr(data.llm_api_key)}`);
-  set(/^(\s*)project:.*$/m, `$1project: ${yamlStr(data.llm_project)}`);
+  text = setSectionValue(text, 'llm', 'api_key', `  api_key: ${yamlStr(data.llm_api_key)}`);
+  text = setSectionValue(text, 'llm', 'project', `  project: ${yamlStr(data.llm_project)}`);
   const folder = String(data.llm_project || '').trim();
-  if (folder) set(/^(\s*)model:.*$/m, `$1model: "gpt://${folder}/aliceai-llm-flash"`);
-  set(/^(\s*)calendar_id:.*$/m, `$1calendar_id: ${yamlStr(data.calendar_id)}`);
-  set(/^(\s*)url:.*$/m, `$1url: ${yamlStr(data.dashboard_url)}`);
+  if (folder) text = setSectionValue(text, 'llm', 'model', `  model: "gpt://${folder}/aliceai-llm-flash"`);
+
+  const speechkitLine = `  api_key: ${yamlStr(data.speechkit_api_key)}`;
+  if (configSection(text, 'speechkit')) {
+    text = setSectionValue(text, 'speechkit', 'api_key', speechkitLine);
+  } else {
+    const block = `speechkit:\n${speechkitLine}\n  url: https://stt.api.cloud.yandex.net/speech/v1/stt:recognize\n  language: ru-RU\n  max_duration_sec: 30\n  max_bytes: 1048576\n  timeout_sec: 45\n\n`;
+    text = /^caldav:/m.test(text) ? text.replace(/^caldav:/m, block + 'caldav:') : text + '\n' + block;
+  }
+
+  text = setSectionValue(text, 'caldav', 'calendar_id', `  calendar_id: ${yamlStr(data.calendar_id)}`);
+  text = setSectionValue(text, 'dashboard', 'url', `  url: ${yamlStr(data.dashboard_url)}`);
   await writeFile(CONFIG, text, 'utf-8');
 }
 

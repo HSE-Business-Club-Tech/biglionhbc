@@ -71,14 +71,22 @@ footer{color:var(--muted);font-size:12px;padding-bottom:24px}
   </div>
 
   <div class="card">
-    <h2>3 · Яндекс Календарь <span style="font-weight:400;color:var(--success);font-size:13px">— доступы настроены</span></h2>
+    <h2>3 · Yandex SpeechKit</h2>
+    <p class="sub">Отдельный ключ для расшифровки голосовых командой /voice.</p>
+    <label for="speechkit_api_key">API-ключ SpeechKit</label>
+    <input class="mono" id="speechkit_api_key" type="password" placeholder="AQVN…" autocomplete="off">
+    <div class="hint">Сервисному аккаунту нужна роль <code>ai.speechkit-stt.user</code>, а ключу — область <code>yc.ai.speechkitStt.execute</code>. Поддерживаются OggOpus до 30 секунд и 1 МБ.</div>
+  </div>
+
+  <div class="card">
+    <h2>4 · Яндекс Календарь <span style="font-weight:400;color:var(--success);font-size:13px">— доступы настроены</span></h2>
     <p class="sub">Календарь: <b>Бизнес-клуб ВШЭ · Большой Лев</b></p>
     <div class="note">Аккаунт календаря и отправитель приглашений: <b>hsebusinessclubglobal@hsebusinessclub.ru</b>.<br>Подключения CalDAV и SMTP проверены. Пароли приложений хранятся только в локальном <code>config.yaml</code> и здесь не отображаются.</div>
     <div class="hint">Автоматическое создание встреч через Яндекс CalDAV будет включено на этапе доработки функционала.</div>
   </div>
 
   <div class="card">
-    <h2>4 · Дашборд <span style="font-weight:400;color:var(--muted);font-size:13px">— можно позже</span></h2>
+    <h2>5 · Дашборд <span style="font-weight:400;color:var(--muted);font-size:13px">— можно позже</span></h2>
     <label for="dashboard_url">Публичная ссылка на дашборд</label>
     <input class="mono" id="dashboard_url" placeholder="https://…" autocomplete="off">
     <div class="hint">Появится после развёртывания на сервере. Используется в команде /dashboard и в сводках.</div>
@@ -91,7 +99,7 @@ footer{color:var(--muted);font-size:12px;padding-bottom:24px}
   <footer>Локальная страница настройки проекта «Большой Лев» (biglionhbc). Ничего не отправляется в интернет — только запись в локальный файл.</footer>
 </main>
 <script>
-const ids = ['telegram_token','admins','llm_api_key','llm_project','dashboard_url'];
+const ids = ['telegram_token','admins','llm_api_key','llm_project','speechkit_api_key','dashboard_url'];
 const status = document.getElementById('status');
 fetch('/api/config').then(r=>r.json()).then(cfg=>{ for (const id of ids) if (cfg[id]) document.getElementById(id).value = cfg[id]; }).catch(()=>{});
 document.getElementById('f').addEventListener('submit', async e => {
