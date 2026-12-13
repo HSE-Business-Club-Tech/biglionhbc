@@ -89,6 +89,8 @@ class TerminalValidationTest(unittest.TestCase):
             [{"command": "activity", "args": ["zk", "week"]}],
         )
         self.assertEqual(fallback_plan("мотивирующая цитата", directions), [{"command": "motivation", "args": []}])
+        self.assertEqual(validate_operation({"command": "voice", "args": []}), {"command": "voice", "args": []})
+        self.assertEqual(validate_operation({"command": "voice", "args": ["M101"]})["args"], ["M101"])
 
     def test_creation_is_not_misread_as_a_list_request(self):
         directions = {"event": "Мероприятия"}

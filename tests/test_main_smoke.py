@@ -648,6 +648,108 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("menu:read:motivation", more_callbacks)
         self.assertIn("menu:read:sanctions", more_callbacks)
 
+    @staticmethod
+    def voice_source(message_id, user_id=740):
+        download = SimpleNamespace(
+            download_to_drive=AsyncMock(side_effect=lambda path: Path(path).write_bytes(b"OggS" + b"voice")),
+        )
+        media = SimpleNamespace(
+            duration=12, file_size=100, file_unique_id=f"voice-unique-{message_id}",
+            get_file=AsyncMock(return_value=download),
+        )
+        return SimpleNamespace(
+            chat_id=-999, message_id=message_id, from_user=FakeUser(user_id),
+            voice=media, audio=None, text=None, caption=None,
+        )
+
+    async def test_voice_transcribes_analyzes_and_cached_repeat_does_not_duplicate(self):
+        source = self.voice_source(8801)
+        llm_result = {
+            "summary": ["Назначена задача и есть сомнительное решение"],
+            "items": [
+                {"type": "task", "title": "Задача из голосового теста", "dept": "event", "confidence": 0.95},
+                {"type": "decision", "title": "Сомнительное решение из голосового", "confidence": 0.7},
+            ],
+        }
+        with patch.object(self.main.speechkit, "transcribe", new=AsyncMock(return_value="Текст голосового теста")) as transcribe, \
+             patch.object(self.main.llm, "planerka", new=AsyncMock(return_value=llm_result)) as planerka, \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            first = FakeMessage(740)
+            first.reply_to_message = source
+            await self.main.cmd_voice(*command(first, []))
+            row = self.main.db.one("SELECT * FROM voice_transcriptions WHERE chat_id=? AND message_id=?", -999, 8801)
+            self.assertEqual(row["text"], "Текст голосового теста")
+            self.assertIsNotNone(row["analysis_json"])
+            task = self.main.db.one("SELECT * FROM tasks WHERE title=?", "Задача из голосового теста")
+            self.assertEqual(task["source"], "voice")
+            self.assertIn("на проверке S", first.replies[-1][0])
+            self.assertEqual(transcribe.await_count, 1)
+            self.assertEqual(planerka.await_count, 1)
+            tasks_count = self.main.db.one("SELECT COUNT(*) n FROM tasks")["n"]
+            decisions_count = self.main.db.one("SELECT COUNT(*) n FROM decisions")["n"]
+
+            repeated = FakeMessage(740)
+            repeated.reply_to_message = source
+            await self.main.cmd_voice(*command(repeated, []))
+            self.assertEqual(transcribe.await_count, 1)
+            self.assertEqual(planerka.await_count, 1)
+            self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM tasks")["n"], tasks_count)
+            self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM decisions")["n"], decisions_count)
+            self.assertIn("повторный SpeechKit, LLM и запись объектов не выполнялись", repeated.replies[-1][0])
+
+    async def test_voice_followup_is_saved_and_not_delivered_twice(self):
+        source = self.voice_source(8802)
+        self.main.save_transcription(self.main.db, source, "Итоги конкретной встречи")
+        with patch.object(self.main, "process_followup", new=AsyncMock(return_value={"id": "F990"})) as followup:
+            first = FakeMessage(741)
+            first.reply_to_message = source
+            await self.main.cmd_voice(*command(first, ["M999"]))
+            row = self.main.db.one("SELECT * FROM voice_transcriptions WHERE message_id=?", 8802)
+            self.assertEqual(row["followup_id"], "F990")
+            repeated = FakeMessage(741)
+            repeated.reply_to_message = source
+            await self.main.cmd_voice(*command(repeated, ["M999"]))
+            self.assertEqual(followup.await_count, 1)
+            self.assertIn("Повторная доставка", repeated.replies[-1][0])
+
+    async def test_terminal_uses_saved_voice_text_and_requires_voice_first(self):
+        source = self.voice_source(8803, user_id=742)
+        self.main.save_transcription(self.main.db, source, "пришли актуальные задачи")
+        message = FakeMessage(742)
+        message.reply_to_message = source
+        with patch.object(self.main.llm, "terminal", new=AsyncMock()) as terminal_llm:
+            await self.main.cmd_terminal(*command(message, []))
+        self.assertEqual(terminal_llm.await_count, 0)
+        self.assertIn("Маршрут: /tasks", message.replies[-1][0])
+        run = self.main.db.one("SELECT * FROM terminal_runs WHERE actor_id=? ORDER BY id DESC LIMIT 1", 742)
+        self.assertEqual(run["original_text"], "пришли актуальные задачи")
+
+        missing = FakeMessage(742)
+        missing.reply_to_message = self.voice_source(8804, user_id=742)
+        with patch.object(self.main.llm, "terminal", new=AsyncMock()) as terminal_llm:
+            await self.main.cmd_terminal(*command(missing, []))
+        self.assertEqual(terminal_llm.await_count, 0)
+        self.assertIn("Сначала ответьте /voice", missing.replies[-1][0])
+
+    async def test_voice_llm_failure_keeps_transcript_and_menu_has_hint(self):
+        source = self.voice_source(8805, user_id=743)
+        message = FakeMessage(743)
+        message.reply_to_message = source
+        with patch.object(self.main.speechkit, "transcribe", new=AsyncMock(return_value="Сохранить текст при ошибке")), \
+             patch.object(self.main.llm, "planerka", new=AsyncMock(side_effect=RuntimeError("test error"))):
+            await self.main.cmd_voice(*command(message, []))
+        row = self.main.db.one("SELECT * FROM voice_transcriptions WHERE message_id=?", 8805)
+        self.assertEqual(row["text"], "Сохранить текст при ошибке")
+        self.assertIsNone(row["analysis_json"])
+        self.assertIn("сохранена, но автоматический разбор не удался", message.replies[-1][0])
+
+        _, markup = self.main.menu_category("meetings")
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
+        self.assertIn("menu:read:voice_hint", callbacks)
+        query = FakeQuery("menu:read:voice_hint", 743)
+        await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
+        self.assertIn("/voice M101", query.edits[-1])
+
 
 if __name__ == "__main__":
     unittest.main()

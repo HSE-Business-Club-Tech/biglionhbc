@@ -66,7 +66,7 @@ class ActivityStatsTest(unittest.TestCase):
         self.assertEqual(resolve_chat_ids(self.db, "unknown"), [])
         empty = activity_report(self.db, [], "week", today_value=date(2026, 12, 12))
         self.assertEqual(empty["rows"], [])
-        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 6)
+        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 7)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ COMMAND_LIMITS = {
     "kind": (2, 2), "stream": (2, 2), "dept": (2, 2), "drop": (1, 1), "ok": (1, 1),
     "ideas": (0, 1), "idea": (1, 200), "projects": (0, 1), "project": (1, 200),
     "fields": (0, 0), "newfield": (1, 60),
-    "meetings": (0, 1), "meeting": (1, 300), "followup": (2, 400),
+    "meetings": (0, 1), "meeting": (1, 300), "followup": (2, 400), "voice": (0, 1),
     "events": (0, 0), "event": (1, 200), "artifacts": (0, 1), "artifact": (2, 100),
     "kb": (0, 100), "checkin": (2, 400),
     "motivation": (0, 400), "sanction": (1, 400), "sanctions": (0, 1),

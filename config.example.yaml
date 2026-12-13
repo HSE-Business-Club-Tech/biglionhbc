@@ -10,7 +10,14 @@ llm:                                      # любой OpenAI-совместим
   project: "b1g..."                       # ID каталога (folder_id)
   model: "gpt://b1g.../aliceai-llm-flash" # или gpt://<folder_id>/aliceai-llm, .../deepseek-v4.1-flash
   # OpenAI (только с зарубежного сервера): api_key: "sk-...", base_url: null, project: null, model: gpt-4.1-mini
-  stt_model: whisper-1                    # расшифровка голосовых с планёрок
+
+speechkit:                                # /voice и голосовые /planerka, OggOpus до 30 секунд и 1 МБ
+  api_key: "AQVN..."                      # отдельный ключ; сервисному аккаунту нужна роль ai.speechkit-stt.user
+  url: https://stt.api.cloud.yandex.net/speech/v1/stt:recognize
+  language: ru-RU
+  max_duration_sec: 30
+  max_bytes: 1048576
+  timeout_sec: 45
 
 caldav:
   url: https://caldav.yandex.ru

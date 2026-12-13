@@ -46,6 +46,10 @@ from .metrics import dept_facts
 from .operations import ConflictError, ValidationError
 from .product import parse_idea_change, parse_new_text, parse_project_change, parse_task_change, project_health, slugify
 from .terminal import TerminalError, fallback_plan, forbidden, operation_text, validate_plan
+from .voice import (
+    SpeechKit, SpeechKitError, get_transcription, save_analysis, save_followup,
+    save_transcription, voice_result,
+)
 
 log = logging.getLogger("clubbot")
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,6 +75,7 @@ db = DB(CFG.get("db_path", str(ROOT / "data" / "club.db")))
 db.seed(SEED)
 DEPTS.update({d["code"]: d["name"] for d in db.q("SELECT code,name FROM directions WHERE state='active'")})
 llm = LLM(CFG["llm"])
+speechkit = SpeechKit(CFG.get("speechkit", {}))
 cal = Calendar(CFG.get("caldav", {}), CFG.get("timezone", "Europe/Moscow"))
 mailer = InvitationMailer(CFG.get("smtp", {}), CFG.get("timezone", "Europe/Moscow"))
 meeting_service = MeetingService(
@@ -497,24 +502,124 @@ def set_event_date(eid, new_date, actor_id=None, source="command", extra=None):
     return 0
 
 
-# ---------- планёрка ----------
+# ---------- голосовые и планёрка ----------
+async def ensure_voice_transcription(m, src):
+    """Возвращает существующий текст либо один раз скачивает и распознаёт запись."""
+    row = get_transcription(db, src.chat_id, src.message_id)
+    if row:
+        return {**row, "voice_id": f'V{row["id"]}'}
+    media = getattr(src, "voice", None) or getattr(src, "audio", None)
+    if not media:
+        raise SpeechKitError("Ответьте командой на голосовое или аудиосообщение Telegram.")
+    await m.reply_text("Расшифровываю запись через Yandex SpeechKit…")
+    with tempfile.TemporaryDirectory() as tmp:
+        telegram_file = await media.get_file()
+        path = Path(tmp) / "voice.ogg"
+        await telegram_file.download_to_drive(path)
+        text = await speechkit.transcribe(
+            str(path), duration=getattr(media, "duration", None), file_size=getattr(media, "file_size", None),
+        )
+    return save_transcription(db, src, text)
+
+
+def voice_body(row, analysis, cached=False):
+    summary = analysis.get("summary") or []
+    if isinstance(summary, str):
+        summary = [summary]
+    results = analysis.get("results") or []
+    lines = [f'Расшифровка V{row["id"]}', row["text"], "", "Итоги:"]
+    lines += [f"• {item}" for item in summary] or ["• Краткая выжимка не получена"]
+    lines += ["", "Записано и предложено:"]
+    lines += results or ["• Новых поручений и решений не найдено"]
+    if analysis.get("pending_review"):
+        lines.append(f'На проверке: {analysis["pending_review"]}. Откройте /review.')
+    lines.append("Поправить: /due, /owner, /kind, /stream, /drop с номером задачи.")
+    if cached:
+        lines.append("Показан сохранённый разбор: повторный SpeechKit, LLM и запись объектов не выполнялись.")
+    return "\n".join(lines)[:4000]
+
+
+async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """/voice [M…] в ответ на короткое голосовое; повтор использует сохранённый результат."""
+    m = update.effective_message
+    src = m.reply_to_message
+    if not src or not (getattr(src, "voice", None) or getattr(src, "audio", None)):
+        return await m.reply_text("Ответьте /voice на голосовое до 30 секунд. Для итогов встречи: /voice M101.")
+    if len(ctx.args) > 1 or (ctx.args and not re.fullmatch(r"M\d+", ctx.args[0], re.I)):
+        return await m.reply_text("Формат: /voice или /voice M101 — только в ответ на голосовое.")
+    meeting_id = ctx.args[0].upper() if ctx.args else None
+    try:
+        row = await ensure_voice_transcription(m, src)
+    except SpeechKitError as exc:
+        return await m.reply_text(str(exc))
+
+    if meeting_id and row.get("followup_id"):
+        return await m.reply_text(
+            f'Расшифровка V{row["id"]} уже использована для фоллоу-апа {row["followup_id"]}. '
+            "Повторная доставка и создание задач не выполнялись."
+        )
+    if not meeting_id and row.get("followup_id"):
+        return await m.reply_text(f'Расшифровка V{row["id"]} уже разобрана в фоллоу-ап {row["followup_id"]}.')
+    cached = voice_result(row)
+    if cached is not None:
+        if meeting_id:
+            return await m.reply_text(
+                f'Расшифровка V{row["id"]} уже разобрана без привязки к встрече. '
+                f"Для {meeting_id} внесите итоги вручную через /followup, чтобы не дублировать задачи."
+            )
+        return await m.reply_text(voice_body(row, cached, cached=True))
+    if meeting_id:
+        followup = await process_followup(m, ctx.bot, meeting_id, row["text"])
+        if followup:
+            save_followup(db, row["id"], followup["id"])
+        return followup
+
+    try:
+        res = await llm.planerka(
+            text=row["text"][:60000], depts=depts_str(), people=people_str(), projects=projects_str(),
+            events=events_str(), open_tasks=tasks_str(db.open_tasks()[:80]),
+        )
+    except Exception as exc:
+        log.exception("voice llm failed: %s", exc)
+        return await m.reply_text(
+            f'Расшифровка V{row["id"]} сохранена, но автоматический разбор не удался. '
+            "Повторите /voice позже или используйте /terminal ответом на голосовое."
+        )
+    results, pending_review = [], 0
+    for item in res.get("items", []):
+        confidence = item.get("confidence", 1)
+        if confidence < MIN_CONF:
+            continue
+        if confidence < REVIEW_CONF:
+            sid = suggest(m.chat_id, item, "не уверен в пункте расшифровки")
+            pending_review += 1
+            results.append(f"• {describe(item)} — на проверке S{sid}")
+            continue
+        result = await auto_apply(m.chat_id, item, source="voice", author_id=m.from_user.id)
+        if result:
+            results.append(f"• {describe(item)} — {result}")
+    analysis = {"summary": res.get("summary") or [], "results": results, "pending_review": pending_review}
+    save_analysis(db, row["id"], analysis)
+    await m.reply_text(voice_body(row, analysis))
+    await refresh_dashboard()
+
+
 async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     m = update.effective_message
     src = m.reply_to_message
     if not src:
         return await m.reply_text("Ответьте командой /planerka на сообщение с итогами планёрки, файл .txt или голосовое.")
     text = src.text or src.caption or ""
-    with tempfile.TemporaryDirectory() as tmp:
-        if src.voice or src.audio:
-            f = await (src.voice or src.audio).get_file()
-            path = Path(tmp) / "a.ogg"
-            await f.download_to_drive(path)
-            await m.reply_text("Расшифровываю запись…")
-            text = await llm.transcribe(str(path))
-        elif src.document and (src.document.file_name or "").endswith((".txt", ".md")):
-            f = await src.document.get_file()
-            path = Path(tmp) / "p.txt"
-            await f.download_to_drive(path)
+    if getattr(src, "voice", None) or getattr(src, "audio", None):
+        try:
+            text = (await ensure_voice_transcription(m, src))["text"]
+        except SpeechKitError as exc:
+            return await m.reply_text(str(exc))
+    elif getattr(src, "document", None) and (src.document.file_name or "").endswith((".txt", ".md")):
+        with tempfile.TemporaryDirectory() as tmp:
+            telegram_file = await src.document.get_file()
+            path = Path(tmp) / "planerka.txt"
+            await telegram_file.download_to_drive(path)
             text = path.read_text(encoding="utf-8", errors="ignore")
     if not text.strip():
         return await m.reply_text("Не нашёл текста для разбора.")
@@ -759,7 +864,7 @@ def terminal_handlers():
         "dept": lambda u, c: cmd_set(u, c, "dept"), "drop": lambda u, c: cmd_set(u, c, "drop"),
         "ok": lambda u, c: cmd_set(u, c, "ok"), "ideas": cmd_ideas, "idea": cmd_idea,
         "projects": cmd_projects, "project": cmd_project, "fields": cmd_fields, "newfield": cmd_newfield,
-        "meetings": cmd_meetings, "meeting": cmd_meeting, "followup": cmd_followup,
+        "meetings": cmd_meetings, "meeting": cmd_meeting, "followup": cmd_followup, "voice": cmd_voice,
         "events": cmd_events, "event": cmd_event, "artifacts": cmd_artifacts, "artifact": cmd_artifact,
         "kb": cmd_kb, "checkin": cmd_checkin,
         "motivation": cmd_motivation, "sanction": cmd_sanction, "sanctions": cmd_sanctions,
@@ -782,6 +887,8 @@ def terminal_preflight(command, args):
         return f"Встреча {first} не найдена."
     elif command == "followup" and (not re.fullmatch(r"M\d+", first) or not db.ops.get("meeting", first)):
         return f"Встреча {first or '—'} не найдена."
+    elif command == "voice" and first and (not re.fullmatch(r"M\d+", first) or not db.ops.get("meeting", first)):
+        return f"Встреча {first} не найдена."
     elif command == "event" and len(args) >= 2 and args[0] in ("date", "status") and not db.ops.get("event", args[1].upper()):
         return f"Мероприятие {args[1].upper()} не найдено."
     elif command == "kb" and re.fullmatch(r"K\d+", first) and not db.ops.get("knowledge_item", first):
@@ -835,7 +942,8 @@ def terminal_error_reply(text):
         "Формат", "Укажите", "Добавьте", "Нужно", "Такое", "Такой", "Не удалось", "Некоррект", "Не знаю",
         "Неизвестный раздел", "Материал не найден", "Материал мотивации не найден", "Заполните поле", "Поле «",
         "Санкция не найдена", "Метрика не найдена", "Участник не найден", "Чат не найден", "Период:",
-        "Изменение:", "Тип мотивации:",
+        "Изменение:", "Тип мотивации:", "Yandex SpeechKit", "SpeechKit", "Запись длиннее", "Аудиофайл",
+        "Сначала ответьте /voice", "Ответьте /voice", "Расшифровка сохранена",
         "Пример", "Департаменты:", "Номер предложения", "Задача уже изменена",
     ))
 
@@ -877,6 +985,13 @@ async def cmd_terminal(update: Update, ctx):
     message = update.effective_message
     replied = message.reply_to_message
     text = " ".join(ctx.args) or ((replied.text or replied.caption or "") if replied else "")
+    if replied and (getattr(replied, "voice", None) or getattr(replied, "audio", None)):
+        transcription = get_transcription(db, replied.chat_id, replied.message_id)
+        if not transcription:
+            return await message.reply_text(
+                "Сначала ответьте /voice на это голосовое. После сохранения расшифровки /terminal сможет использовать её текст."
+            )
+        text = " ".join(ctx.args) or transcription["text"]
     text = text.strip()
     if not text:
         return await message.reply_text(
@@ -920,7 +1035,7 @@ HELP_TEXT = (
     "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
     "Направления: /newfield Название [код], /fields\n"
     "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [open|overdue|all], /followup M101 итоги\n"
-    "Итоги: /planerka [M101] в ответ на сообщение\n"
+    "Итоги: /planerka [M101] в ответ на сообщение; /voice [M101] в ответ на голосовое до 30 секунд\n"
     "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
     "Знания: /kb [запрос], /kb K101 [archive|active], /checkin kb Категория | Вопрос | Ответ | Источник\n"
     "Внесение: /checkin speaker Имя | Тема | Источник; также event, artifact; person — через дашборд\n"
@@ -1004,6 +1119,7 @@ def menu_category(category):
         "meetings": ("Встречи", [
             [("Ближайшие", "menu:list:meetings:0"), ("Без закрытых итогов", "menu:read:meetings_open")],
             [("Создать встречу", "menu:ask:meeting"), ("Внести итоги", "menu:ask:followup")],
+            [("Разобрать голосовое", "menu:read:voice_hint")],
         ]),
         "events": ("Мероприятия", [
             [("Список и подготовка", "menu:list:events:0")],
@@ -1171,6 +1287,11 @@ async def menu_read(query, ctx, action):
     if action == "history_hint":
         text = "Чтобы посмотреть историю, отправьте /history T12, /history I4, /history P2 или /history field event."
         return await query.edit_message_text(text, reply_markup=menu_nav("menu:cat:more"))
+    if action == "voice_hint":
+        text = ("Ответьте /voice на голосовое до 30 секунд. Бот сохранит расшифровку и разберёт итоги и задачи. "
+                "Для конкретной встречи используйте /voice M101. Затем можно ответить /terminal на то же голосовое: "
+                "сохранённый текст будет использован без повторного распознавания.")
+        return await query.edit_message_text(text, reply_markup=menu_nav("menu:cat:meetings"))
     args = ["open"] if action == "meetings_open" else []
     recorder = ReplyRecorder(query.message, from_user=query.from_user)
     await terminal_handlers()[command](
@@ -2489,7 +2610,8 @@ def main():
             "planerka": cmd_planerka, "newtask": cmd_newtask, "task": cmd_task,
             "bind": cmd_bind, "role": cmd_role, "tasks": cmd_tasks, "newfield": cmd_newfield, "fields": cmd_fields,
             "idea": cmd_idea, "ideas": cmd_ideas, "project": cmd_project, "projects": cmd_projects,
-            "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "coordinator": cmd_coordinator,
+            "meeting": cmd_meeting, "meetings": cmd_meetings, "followup": cmd_followup, "voice": cmd_voice,
+            "coordinator": cmd_coordinator,
             "history": cmd_history, "events": cmd_events, "event": cmd_event, "artifact": cmd_artifact,
             "artifacts": cmd_artifacts, "kb": cmd_kb, "checkin": cmd_checkin,
             "motivation": cmd_motivation, "sanction": cmd_sanction, "sanctions": cmd_sanctions,

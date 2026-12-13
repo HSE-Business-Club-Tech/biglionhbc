@@ -21,6 +21,7 @@
   bot/engagement.py — форматы мотивации, санкций и метрик; bot/activity.py — сырые события,
   дневные агрегаты и отчёты активности без автоматических KPI/санкций,
   bot/llm.py — промпты и вызов модели (OpenAI-совместимый API), bot/gcal.py — Яндекс Календарь через CalDAV,
+  bot/voice.py — SpeechKit API v1 для OggOpus до 30 секунд/1 МБ и идемпотентное хранение расшифровок,
   bot/invitations.py — персональные SMTP-письма с .ics, bot/meetings.py — встречи, приглашения и фоллоу-апы,
   bot/dashboard_api.py — API раздела «Пользователи» с версиями, аудитом и повторной отправкой приглашений,
   bot/export.py — выгрузка data.js для дашборда, bot/metrics.py — метрики отчётов,
@@ -28,7 +29,7 @@
 - tests/ — изолированные unittest-проверки модели, legacy-миграции, аудита, конфликтов версий,
   разбора продуктовых команд, открытого доступа, подтверждений, встреч, CalDAV/SMTP-адаптеров,
   API пользователей, белого списка /terminal, цепочек операций, кнопочного меню, мотивации, санкций,
-  метрик, активности и smoke-test main.py;
+  метрик, активности, SpeechKit без сети, расшифровок, идемпотентности /voice и smoke-test main.py;
   запуск: `.venv/Scripts/python.exe -m unittest discover -s tests -v` на Windows или `python -m unittest discover -s tests -v`.
 - dashboard/ — страница с вкладками #overview #board #heads #events #depts #users #rhythm;
   статические представления читают data.js, users.js редактирует карточки через /api/users.
@@ -144,10 +145,19 @@
       не создаются. Все разделы подключены к /help, /terminal, LLM whitelist и меню; motivations, sanctions,
       metrics и activity выгружаются в data.js. Пройдены 69 unittest-проверок без Telegram polling, LLM, CalDAV
       и SMTP; внешние вызовы замоканы. Живой Telegram не проверялся, production на VPS не обновлялся.
-- [ ] Следующий этап PRODUCT_SPEC.md: SpeechKit → остальной API/канбан/Mini App → приёмочные проверки на
-      тестовых чатах. Эти разделы пока не реализованы.
+- [x] Этап 6 PRODUCT_SPEC.md реализован (2026-12-13): user_version=7. /voice в ответ на Telegram voice/audio
+      расшифровывает OggOpus до 30 секунд и 1 МБ через Yandex SpeechKit API v1, извлекает итоги, задачи и решения;
+      неуверенные пункты попадают в /review. /voice M101 сохраняет фоллоу-ап конкретной встречи. Повторный вызов
+      использует сохранённый текст и результат без повторных SpeechKit, LLM, создания объектов и доставки. /terminal
+      в ответ на голосовое использует уже сохранённую расшифровку, но сам аудио не скачивает; /planerka переведена
+      на тот же SpeechKit и общий кэш. В меню «Встречи» добавлена подсказка «Разобрать голосовое». Временные аудио
+      удаляются; текст и результат разбора хранятся в SQLite и намеренно не выгружаются в статический data.js.
+      Для живой работы нужны роль ai.speechkit-stt.user и отдельный speechkit.api_key с областью SpeechKit.
+      Пройдены 77 unittest-проверок; SpeechKit, Telegram, LLM, CalDAV и SMTP замоканы. Живой SpeechKit и Telegram
+      не проверялись, polling не запускался, production на VPS не обновлялся.
+- [ ] Следующий этап PRODUCT_SPEC.md: остальной API/канбан/Mini App → приёмочные проверки на тестовых чатах.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
-- [ ] Расшифровка голосовых через Yandex SpeechKit (сейчас stt_model рассчитан на OpenAI whisper).
+- [ ] Длинные аудио через Object Storage и асинхронное распознавание SpeechKit пока не реализованы.
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
 - [x] Доступы клубного Яндекс-аккаунта (2026-12-08): IMAP включён и настройки сохранены, пароли приложений

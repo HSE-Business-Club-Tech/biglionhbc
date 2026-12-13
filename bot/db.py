@@ -243,6 +243,21 @@ CREATE TABLE IF NOT EXISTS terminal_runs (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_terminal_runs_actor ON terminal_runs(actor_id, id);
+CREATE TABLE IF NOT EXISTS voice_transcriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL,
+  message_id INTEGER NOT NULL,
+  user_id INTEGER,
+  file_unique_id TEXT,
+  duration REAL,
+  text TEXT NOT NULL,
+  analysis_json TEXT,
+  followup_id TEXT,
+  analyzed_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_voice_transcriptions_created ON voice_transcriptions(chat_id, id);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entity_type TEXT NOT NULL,
@@ -334,7 +349,7 @@ class DB:
         self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
         self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
         self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
-        self.c.execute("PRAGMA user_version=6")
+        self.c.execute("PRAGMA user_version=7")
         self.c.commit()
 
     @contextmanager

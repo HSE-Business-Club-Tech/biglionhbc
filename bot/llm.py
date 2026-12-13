@@ -75,7 +75,8 @@ TERMINAL_PROMPT = """Ты — маршрутизатор продуктовых 
   /owner ID @username, /status ID СТАТУС, /kind ID ТИП, /stream ID ПОТОК, /dept ID CODE,
   /drop ID, /ok ID, /idea ТЕКСТ или /idea ID ИЗМЕНЕНИЕ, /project add ТЕКСТ или /project ID ИЗМЕНЕНИЕ,
   /newfield НАЗВАНИЕ [CODE], /meeting ТЕКСТ или /meeting ID ИЗМЕНЕНИЕ,
-  /followup ID ИТОГИ, /event add ТЕКСТ или /event date|status АРГУМЕНТЫ, /artifact URL НАЗВАНИЕ [CODE],
+  /followup ID ИТОГИ, /voice [M…] только ответом на голосовое с уже сохранённой расшифровкой,
+  /event add ТЕКСТ или /event date|status АРГУМЕНТЫ, /artifact URL НАЗВАНИЕ [CODE],
   /checkin speaker|kb|event|artifact ДАННЫЕ. Для kb: Категория | Вопрос | Ответ | Источник | #CODE;
   для speaker: Имя | Тема и информация | Источник | #CODE.
   /motivation add quote|text|image|video_note | АВТОР | ТЕКСТ или file_id | ТЕГИ, /motivation MO… on|off,
@@ -97,8 +98,9 @@ TERMINAL_PROMPT = """Ты — маршрутизатор продуктовых 
 4. Для «встреча + задача» сначала /meeting, затем /newtask; если указан проект P…, сохрани его в тексте обеих операций.
 5. Активность чатов не превращай в санкции и не используй как оценку людей. Не создавай мотивационный текст
    или кружок от имени человека: добавляй только явно предоставленный пользователем готовый контент.
-6. Если раздел ещё не реализован (голосовые, уведомления), не подбирай похожую команду:
-   operations=[] и объясни в clarification, что раздел пока не подключён.
+6. Если запрос касается ещё не реализованных уведомлений, не подбирай похожую команду:
+   operations=[] и объясни в clarification, что раздел пока не подключён. Для нового голосового без сохранённой
+   расшифровки предложи сначала /voice; /terminal не скачивает аудио и не вызывает SpeechKit.
 7. Ответ строго JSON: {{"operations":[{{"command":"tasks","args":["dept","event"]}}],"clarification":null}}.
    Если выполнять нечего: {{"operations":[],"clarification":"что уточнить или почему нельзя выполнить"}}."""
 
@@ -135,7 +137,6 @@ class LLM:
         self.client = AsyncOpenAI(api_key=cfg["api_key"], base_url=cfg.get("base_url") or None,
                                   project=cfg.get("project") or None)  # Yandex AI Studio: ID каталога
         self.model = cfg.get("model", "gpt-4.1-mini")
-        self.stt_model = cfg.get("stt_model", "whisper-1")
 
     async def _json(self, prompt: str) -> dict:
         r = await self.client.chat.completions.create(
@@ -178,8 +179,3 @@ class LLM:
             messages=[{"role": "user", "content": REPORT_PROMPT.format(**kw)}],
         )
         return r.choices[0].message.content.strip()
-
-    async def transcribe(self, path: str) -> str:
-        with open(path, "rb") as f:
-            r = await self.client.audio.transcriptions.create(model=self.stt_model, file=f, language="ru")
-        return r.text
