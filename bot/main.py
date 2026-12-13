@@ -12,6 +12,8 @@
   * напоминания, сводки и отчёты по лидам на текущем этапе отправляет только в чат главных руководителей;
   * встречи пишет в Яндекс Календарь через CalDAV, данные выгружает в дашборд.
 """
+import asyncio
+import io
 import json
 import logging
 import os
@@ -47,7 +49,7 @@ from .operations import ConflictError, ValidationError
 from .product import parse_idea_change, parse_new_text, parse_project_change, parse_task_change, project_health, slugify
 from .terminal import TerminalError, fallback_plan, forbidden, operation_text, validate_plan
 from .voice import (
-    SpeechKit, SpeechKitError, get_transcription, save_analysis, save_followup,
+    ObjectStorage, SpeechKit, SpeechKitError, get_transcription, save_analysis, save_followup,
     save_transcription, voice_result,
 )
 
@@ -75,7 +77,8 @@ db = DB(CFG.get("db_path", str(ROOT / "data" / "club.db")))
 db.seed(SEED)
 DEPTS.update({d["code"]: d["name"] for d in db.q("SELECT code,name FROM directions WHERE state='active'")})
 llm = LLM(CFG["llm"])
-speechkit = SpeechKit(CFG.get("speechkit", {}))
+speechkit = SpeechKit(CFG.get("speechkit", {}), ObjectStorage(CFG.get("object_storage", {})))
+VOICE_PENDING = set()
 cal = Calendar(CFG.get("caldav", {}), CFG.get("timezone", "Europe/Moscow"))
 mailer = InvitationMailer(CFG.get("smtp", {}), CFG.get("timezone", "Europe/Moscow"))
 meeting_service = MeetingService(
@@ -503,6 +506,75 @@ def set_event_date(eid, new_date, actor_id=None, source="command", extra=None):
 
 
 # ---------- голосовые и планёрка ----------
+def transcript_parts(text: str, limit=50000):
+    """Делит длинную расшифровку по абзацам/предложениям без потери содержимого."""
+    parts = []
+    remaining = text.strip()
+    while len(remaining) > limit:
+        window = remaining[:limit]
+        cut = max(window.rfind("\n"), window.rfind(". "), window.rfind(" "))
+        cut = limit if cut < limit // 2 else cut + 1
+        parts.append(remaining[:cut].strip())
+        remaining = remaining[cut:].lstrip()
+    if remaining:
+        parts.append(remaining)
+    return parts
+
+
+async def analyze_transcript(text: str) -> dict:
+    """Разбирает всю запись: длинный текст отправляется в LLM по частям."""
+    kwargs = {
+        "depts": depts_str(), "people": people_str(), "projects": projects_str(),
+        "events": events_str(), "open_tasks": tasks_str(db.open_tasks()[:80]),
+    }
+    combined = {"summary": [], "items": []}
+    for part in transcript_parts(text):
+        result = await llm.planerka(text=part, **kwargs)
+        summary = result.get("summary") or []
+        if isinstance(summary, str):
+            summary = [summary]
+        combined["summary"].extend(summary)
+        combined["items"].extend(result.get("items") or [])
+    return combined
+
+
+async def maybe_schedule_long_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE, handler) -> bool:
+    """Запускает длинное распознавание в фоне и не даёт создать дубликат задачи."""
+    m = update.effective_message
+    src = m.reply_to_message
+    media = getattr(src, "voice", None) or getattr(src, "audio", None)
+    if not media or get_transcription(db, src.chat_id, src.message_id):
+        return False
+    if not speechkit.is_long(getattr(media, "duration", None), getattr(media, "file_size", None)):
+        return False
+    key = (src.chat_id, src.message_id)
+    if key in VOICE_PENDING:
+        await m.reply_text("Эта длинная запись уже обрабатывается. Повторный запуск и списание не нужны.")
+        return True
+    VOICE_PENDING.add(key)
+    await m.reply_text(
+        "Длинная запись принята. Распознавание идёт в фоне: можно пользоваться другими командами. "
+        "Результат придёт в этот чат, а полный текст будет приложен TXT-файлом."
+    )
+
+    async def run():
+        try:
+            await handler(update, ctx, _background=True)
+        except Exception as exc:
+            log.exception("long voice task failed: %s", exc)
+            await m.reply_text("Не удалось обработать длинную запись. Повторите команду позже.")
+        finally:
+            VOICE_PENDING.discard(key)
+
+    coroutine = run()
+    application = getattr(ctx, "application", None)
+    if application is not None:
+        application.create_task(coroutine, update=update)
+    else:  # изолированные smoke-тесты без Application
+        asyncio.create_task(coroutine)
+    return True
+
+
 async def ensure_voice_transcription(m, src):
     """Возвращает существующий текст либо один раз скачивает и распознаёт запись."""
     row = get_transcription(db, src.chat_id, src.message_id)
@@ -511,7 +583,11 @@ async def ensure_voice_transcription(m, src):
     media = getattr(src, "voice", None) or getattr(src, "audio", None)
     if not media:
         raise SpeechKitError("Ответьте командой на голосовое или аудиосообщение Telegram.")
-    await m.reply_text("Расшифровываю запись через Yandex SpeechKit…")
+    long = speechkit.is_long(getattr(media, "duration", None), getattr(media, "file_size", None))
+    await m.reply_text(
+        "Загружаю длинную запись в приватное хранилище и запускаю асинхронный SpeechKit…"
+        if long else "Расшифровываю запись через Yandex SpeechKit…"
+    )
     with tempfile.TemporaryDirectory() as tmp:
         telegram_file = await media.get_file()
         path = Path(tmp) / "voice.ogg"
@@ -527,7 +603,10 @@ def voice_body(row, analysis, cached=False):
     if isinstance(summary, str):
         summary = [summary]
     results = analysis.get("results") or []
-    lines = [f'Расшифровка V{row["id"]}', row["text"], "", "Итоги:"]
+    text = row["text"]
+    if len(text) > 1400:
+        text = text[:1400].rstrip() + "…\n[Показано начало; полная расшифровка приложена TXT-файлом.]"
+    lines = [f'Расшифровка V{row["id"]}', text, "", "Итоги:"]
     lines += [f"• {item}" for item in summary] or ["• Краткая выжимка не получена"]
     lines += ["", "Записано и предложено:"]
     lines += results or ["• Новых поручений и решений не найдено"]
@@ -539,12 +618,23 @@ def voice_body(row, analysis, cached=False):
     return "\n".join(lines)[:4000]
 
 
-async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """/voice [M…] в ответ на короткое голосовое; повтор использует сохранённый результат."""
+async def send_voice_text_file(ctx, row):
+    if len(row["text"]) <= 1400:
+        return
+    await ctx.bot.send_document(
+        chat_id=row["chat_id"], document=io.BytesIO(row["text"].encode("utf-8")),
+        filename=f'V{row["id"]}-rasshifrovka.txt', caption=f'Полная расшифровка V{row["id"]}',
+    )
+
+
+async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE, _background=False):
+    """/voice [M…] в ответ на голосовое; повтор использует сохранённый результат."""
     m = update.effective_message
     src = m.reply_to_message
     if not src or not (getattr(src, "voice", None) or getattr(src, "audio", None)):
-        return await m.reply_text("Ответьте /voice на голосовое до 30 секунд. Для итогов встречи: /voice M101.")
+        return await m.reply_text("Ответьте /voice на голосовое до 4 часов и 20 МБ. Для итогов встречи: /voice M101.")
+    if not _background and await maybe_schedule_long_voice(update, ctx, cmd_voice):
+        return
     if len(ctx.args) > 1 or (ctx.args and not re.fullmatch(r"M\d+", ctx.args[0], re.I)):
         return await m.reply_text("Формат: /voice или /voice M101 — только в ответ на голосовое.")
     meeting_id = ctx.args[0].upper() if ctx.args else None
@@ -567,7 +657,9 @@ async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 f'Расшифровка V{row["id"]} уже разобрана без привязки к встрече. '
                 f"Для {meeting_id} внесите итоги вручную через /followup, чтобы не дублировать задачи."
             )
-        return await m.reply_text(voice_body(row, cached, cached=True))
+        await m.reply_text(voice_body(row, cached, cached=True))
+        await send_voice_text_file(ctx, row)
+        return
     if meeting_id:
         followup = await process_followup(m, ctx.bot, meeting_id, row["text"])
         if followup:
@@ -575,10 +667,7 @@ async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return followup
 
     try:
-        res = await llm.planerka(
-            text=row["text"][:60000], depts=depts_str(), people=people_str(), projects=projects_str(),
-            events=events_str(), open_tasks=tasks_str(db.open_tasks()[:80]),
-        )
+        res = await analyze_transcript(row["text"])
     except Exception as exc:
         log.exception("voice llm failed: %s", exc)
         return await m.reply_text(
@@ -601,14 +690,17 @@ async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     analysis = {"summary": res.get("summary") or [], "results": results, "pending_review": pending_review}
     save_analysis(db, row["id"], analysis)
     await m.reply_text(voice_body(row, analysis))
+    await send_voice_text_file(ctx, row)
     await refresh_dashboard()
 
 
-async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE, _background=False):
     m = update.effective_message
     src = m.reply_to_message
     if not src:
         return await m.reply_text("Ответьте командой /planerka на сообщение с итогами планёрки, файл .txt или голосовое.")
+    if not _background and await maybe_schedule_long_voice(update, ctx, cmd_planerka):
+        return
     text = src.text or src.caption or ""
     if getattr(src, "voice", None) or getattr(src, "audio", None):
         try:
@@ -625,8 +717,7 @@ async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await m.reply_text("Не нашёл текста для разбора.")
     if ctx.args and re.fullmatch(r"M\d+", ctx.args[0].upper()):
         return await process_followup(m, ctx.bot, ctx.args[0].upper(), text)
-    res = await llm.planerka(text=text[:60000], depts=depts_str(), people=people_str(), projects=projects_str(),
-                             events=events_str(), open_tasks=tasks_str(db.open_tasks()[:80]))
+    res = await analyze_transcript(text)
     results = []
     for it in res.get("items", []):
         if it.get("confidence", 1) < MIN_CONF:
@@ -752,8 +843,7 @@ async def process_followup(m, bot, meeting_id, text):
         return await m.reply_text("Встреча отменена: фоллоу-ап не требуется.")
     followup = meeting_service.start_followup(meeting_id, text.strip(), followup_recipients(meeting), actor_id=m.from_user.id)
     try:
-        res = await llm.planerka(text=text[:60000], depts=depts_str(), people=people_str(), projects=projects_str(),
-                                 events=events_str(), open_tasks=tasks_str(db.open_tasks()[:80]))
+        res = await analyze_transcript(text)
     except Exception as exc:
         log.exception("followup llm failed: %s", exc)
         return await m.reply_text(f'Черновик {followup["id"]} сохранён, но автоматический разбор не удался. Повторите команду позже.')
@@ -1035,7 +1125,7 @@ HELP_TEXT = (
     "Идеи и проекты: /idea, /ideas [event], /project add, /project P2 активен, /projects [event]\n"
     "Направления: /newfield Название [код], /fields\n"
     "Встречи: /meeting Планёрка 15.12 18:00 @ivan @anna, /meetings [open|overdue|all], /followup M101 итоги\n"
-    "Итоги: /planerka [M101] в ответ на сообщение; /voice [M101] в ответ на голосовое до 30 секунд\n"
+    "Итоги: /planerka [M101] в ответ на сообщение; /voice [M101] в ответ на голосовое до 4 часов и 20 МБ\n"
     "Мероприятия: /events, /event add Название 20.12 [open|partner|forum|zk|trip]\n"
     "Знания: /kb [запрос], /kb K101 [archive|active], /checkin kb Категория | Вопрос | Ответ | Источник\n"
     "Внесение: /checkin speaker Имя | Тема | Источник; также event, artifact; person — через дашборд\n"
@@ -1288,7 +1378,8 @@ async def menu_read(query, ctx, action):
         text = "Чтобы посмотреть историю, отправьте /history T12, /history I4, /history P2 или /history field event."
         return await query.edit_message_text(text, reply_markup=menu_nav("menu:cat:more"))
     if action == "voice_hint":
-        text = ("Ответьте /voice на голосовое до 30 секунд. Бот сохранит расшифровку и разберёт итоги и задачи. "
+        text = ("Ответьте /voice на голосовое OggOpus до 4 часов и 20 МБ. Длинная запись обрабатывается в фоне, "
+                "полный текст придёт TXT-файлом. Бот сохранит расшифровку и разберёт итоги и задачи. "
                 "Для конкретной встречи используйте /voice M101. Затем можно ответить /terminal на то же голосовое: "
                 "сохранённый текст будет использован без повторного распознавания.")
         return await query.edit_message_text(text, reply_markup=menu_nav("menu:cat:meetings"))

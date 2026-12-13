@@ -71,11 +71,19 @@ footer{color:var(--muted);font-size:12px;padding-bottom:24px}
   </div>
 
   <div class="card">
-    <h2>3 · Yandex SpeechKit</h2>
-    <p class="sub">Отдельный ключ для расшифровки голосовых командой /voice.</p>
+    <h2>3 · Yandex SpeechKit и длинные голосовые</h2>
+    <p class="sub">Короткие записи распознаются напрямую, длинные — через приватный Object Storage.</p>
     <label for="speechkit_api_key">API-ключ SpeechKit</label>
     <input class="mono" id="speechkit_api_key" type="password" placeholder="AQVN…" autocomplete="off">
-    <div class="hint">Сервисному аккаунту нужна роль <code>ai.speechkit-stt.user</code>, а ключу — область <code>yc.ai.speechkitStt.execute</code>. Поддерживаются OggOpus до 30 секунд и 1 МБ.</div>
+    <div class="hint">Сервисному аккаунту нужна роль <code>ai.speechkit-stt.user</code>, а ключу — область <code>yc.ai.speechkitStt.execute</code>. Поддерживаются OggOpus до 4 часов и 20 МБ.</div>
+    <label for="storage_bucket">Имя приватного бакета для временных аудио</label>
+    <input class="mono" id="storage_bucket" placeholder="biglionhbc-voice" autocomplete="off">
+    <div class="hint">Не включайте публичный доступ. Настройте автоматическое удаление объектов с префиксом <code>voice/</code> через 1 сутки как резервную очистку.</div>
+    <label for="storage_access_key_id">ID статического ключа Object Storage</label>
+    <input class="mono" id="storage_access_key_id" placeholder="YC…" autocomplete="off">
+    <label for="storage_secret_access_key">Секрет статического ключа</label>
+    <input class="mono" id="storage_secret_access_key" type="password" placeholder="••••••••" autocomplete="off">
+    <div class="hint">Тому же сервисному аккаунту назначьте роль <code>storage.editor</code>. Статический ключ нужен только для загрузки и удаления временных файлов.</div>
   </div>
 
   <div class="card">
@@ -99,7 +107,7 @@ footer{color:var(--muted);font-size:12px;padding-bottom:24px}
   <footer>Локальная страница настройки проекта «Большой Лев» (biglionhbc). Ничего не отправляется в интернет — только запись в локальный файл.</footer>
 </main>
 <script>
-const ids = ['telegram_token','admins','llm_api_key','llm_project','speechkit_api_key','dashboard_url'];
+const ids = ['telegram_token','admins','llm_api_key','llm_project','speechkit_api_key','storage_bucket','storage_access_key_id','storage_secret_access_key','dashboard_url'];
 const status = document.getElementById('status');
 fetch('/api/config').then(r=>r.json()).then(cfg=>{ for (const id of ids) if (cfg[id]) document.getElementById(id).value = cfg[id]; }).catch(()=>{});
 document.getElementById('f').addEventListener('submit', async e => {

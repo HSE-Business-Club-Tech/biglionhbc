@@ -750,6 +750,38 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
         await self.main.handle_menu(SimpleNamespace(callback_query=query), SimpleNamespace(bot=AsyncMock()))
         self.assertIn("/voice M101", query.edits[-1])
 
+    async def test_long_voice_runs_in_background_and_sends_full_text_file(self):
+        source = self.voice_source(8900)
+        source.voice.duration = 65
+        message = FakeMessage(744)
+        message.reply_to_message = source
+        update, ctx = command(message, [])
+        tasks = []
+        ctx.application = SimpleNamespace(create_task=lambda coroutine, update=None: tasks.append(coroutine))
+        transcript = "Длинная расшифровка встречи. " * 100
+        with patch.object(self.main.speechkit, "transcribe", new=AsyncMock(return_value=transcript)) as transcribe:
+            await self.main.cmd_voice(update, ctx)
+            self.assertEqual(transcribe.await_count, 0)
+            self.assertEqual(len(tasks), 1)
+            self.assertIn("в фоне", message.replies[0][0])
+            with patch.object(self.main.llm, "planerka", new=AsyncMock(return_value={"summary": ["Готово"], "items": []})), \
+                 patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+                await tasks.pop()
+        self.assertEqual(transcribe.await_count, 1)
+        row = self.main.db.one("SELECT * FROM voice_transcriptions WHERE message_id=?", 8900)
+        self.assertEqual(row["text"], transcript.strip())
+        self.assertIsNotNone(row["analysis_json"])
+        self.assertIn("Показано начало", message.replies[-1][0])
+        self.assertEqual(ctx.bot.send_document.await_count, 1)
+        self.assertNotIn((source.chat_id, source.message_id), self.main.VOICE_PENDING)
+
+    def test_transcript_parts_preserve_all_words(self):
+        text = "Первый фрагмент. Второй фрагмент. Третий фрагмент. " * 500
+        parts = self.main.transcript_parts(text, limit=1000)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(len(part) <= 1000 for part in parts))
+        self.assertEqual(" ".join(" ".join(parts).split()), " ".join(text.split()))
+
 
 if __name__ == "__main__":
     unittest.main()

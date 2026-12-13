@@ -77,6 +77,9 @@ const CFG_FIELDS = [
   { key: 'llm_api_key', section: 'llm', field: 'api_key' },
   { key: 'llm_project', section: 'llm', field: 'project' },
   { key: 'speechkit_api_key', section: 'speechkit', field: 'api_key' },
+  { key: 'storage_bucket', section: 'object_storage', field: 'bucket' },
+  { key: 'storage_access_key_id', section: 'object_storage', field: 'access_key_id' },
+  { key: 'storage_secret_access_key', section: 'object_storage', field: 'secret_access_key' },
   { key: 'calendar_id', section: 'caldav', field: 'calendar_id' },
   { key: 'dashboard_url', section: 'dashboard', field: 'url' },
 ];
@@ -112,8 +115,25 @@ async function writeConfig(data) {
   const speechkitLine = `  api_key: ${yamlStr(data.speechkit_api_key)}`;
   if (configSection(text, 'speechkit')) {
     text = setSectionValue(text, 'speechkit', 'api_key', speechkitLine);
+    text = setSectionValue(text, 'speechkit', 'async_url', '  async_url: https://transcribe.api.cloud.yandex.net/speech/stt/v2/longRunningRecognize');
+    text = setSectionValue(text, 'speechkit', 'operation_url', '  operation_url: https://operation.api.cloud.yandex.net/operations');
   } else {
-    const block = `speechkit:\n${speechkitLine}\n  url: https://stt.api.cloud.yandex.net/speech/v1/stt:recognize\n  language: ru-RU\n  max_duration_sec: 30\n  max_bytes: 1048576\n  timeout_sec: 45\n\n`;
+    const block = `speechkit:\n${speechkitLine}\n  url: https://stt.api.cloud.yandex.net/speech/v1/stt:recognize\n  async_url: https://transcribe.api.cloud.yandex.net/speech/stt/v2/longRunningRecognize\n  operation_url: https://operation.api.cloud.yandex.net/operations\n  language: ru-RU\n  max_duration_sec: 30\n  max_bytes: 1048576\n  max_long_duration_sec: 14400\n  max_long_bytes: 20971520\n  timeout_sec: 45\n  poll_interval_sec: 5\n  max_wait_sec: 3600\n\n`;
+    text = /^caldav:/m.test(text) ? text.replace(/^caldav:/m, block + 'caldav:') : text + '\n' + block;
+  }
+
+  const storageValues = [
+    ['bucket', 'storage_bucket'],
+    ['access_key_id', 'storage_access_key_id'],
+    ['secret_access_key', 'storage_secret_access_key'],
+  ];
+  if (configSection(text, 'object_storage')) {
+    for (const [field, key] of storageValues) {
+      text = setSectionValue(text, 'object_storage', field, `  ${field}: ${yamlStr(data[key])}`);
+    }
+  } else {
+    const lines = storageValues.map(([field, key]) => `  ${field}: ${yamlStr(data[key])}`).join('\n');
+    const block = `object_storage:\n  endpoint: https://storage.yandexcloud.net\n  region: ru-central1\n  prefix: voice\n${lines}\n\n`;
     text = /^caldav:/m.test(text) ? text.replace(/^caldav:/m, block + 'caldav:') : text + '\n' + block;
   }
 

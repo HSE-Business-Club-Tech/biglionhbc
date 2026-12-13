@@ -11,13 +11,27 @@ llm:                                      # любой OpenAI-совместим
   model: "gpt://b1g.../aliceai-llm-flash" # или gpt://<folder_id>/aliceai-llm, .../deepseek-v4.1-flash
   # OpenAI (только с зарубежного сервера): api_key: "sk-...", base_url: null, project: null, model: gpt-4.1-mini
 
-speechkit:                                # /voice и голосовые /planerka, OggOpus до 30 секунд и 1 МБ
+speechkit:                                # /voice и голосовые /planerka, OggOpus до 4 часов и 20 МБ
   api_key: "AQVN..."                      # отдельный ключ; сервисному аккаунту нужна роль ai.speechkit-stt.user
   url: https://stt.api.cloud.yandex.net/speech/v1/stt:recognize
+  async_url: https://transcribe.api.cloud.yandex.net/speech/stt/v2/longRunningRecognize
+  operation_url: https://operation.api.cloud.yandex.net/operations
   language: ru-RU
-  max_duration_sec: 30
+  max_duration_sec: 30                    # дольше — автоматически асинхронный API v2
   max_bytes: 1048576
+  max_long_duration_sec: 14400
+  max_long_bytes: 20971520                # предел скачивания стандартного Telegram Bot API
   timeout_sec: 45
+  poll_interval_sec: 5
+  max_wait_sec: 3600
+
+object_storage:                           # приватный бакет только для временных аудио
+  bucket: "biglionhbc-voice"
+  endpoint: https://storage.yandexcloud.net
+  region: ru-central1
+  prefix: voice                           # настройте автоматическое удаление объектов через 1 сутки
+  access_key_id: "статический_ключ_сервисного_аккаунта"
+  secret_access_key: "секрет_статического_ключа"  # сервисному аккаунту нужна роль storage.editor
 
 caldav:
   url: https://caldav.yandex.ru
