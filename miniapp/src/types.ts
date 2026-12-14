@@ -1,0 +1,48 @@
+export const STATUSES = [
+  { id: 'backlog', label: 'Бэклог' },
+  { id: 'todo', label: 'К работе' },
+  { id: 'doing', label: 'В работе' },
+  { id: 'review', label: 'На проверке' },
+  { id: 'done', label: 'Готово' },
+] as const
+
+export type TaskStatus = (typeof STATUSES)[number]['id']
+
+export interface Task {
+  id: string
+  title: string
+  status: TaskStatus | 'cancelled'
+  version: number
+  dept: string | null
+  owner: string | null
+  owner_user_id: number | null
+  due: string | null
+  kind: string
+  board: string
+  stream: string | null
+  updated_at: string | null
+}
+
+export interface MiniUser {
+  user_id: number
+  username: string | null
+  name: string
+}
+
+export interface TasksResponse {
+  tasks: Task[]
+  user: MiniUser
+}
+
+export function isOverdue(task: Task, today = new Date()) {
+  if (!task.due || task.status === 'done') return false
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  return task.due < day
+}
+
+export function formatDue(due: string | null) {
+  if (!due) return 'Без срока'
+  const [year, month, day] = due.split('-').map(Number)
+  if (!year || !month || !day) return due
+  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(new Date(year, month - 1, day))
+}

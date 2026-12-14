@@ -149,7 +149,8 @@ const server = http.createServer(async (req, res) => {
 
     if (
       url.pathname === '/api/users' || url.pathname.startsWith('/api/users/') ||
-      url.pathname === '/api/tasks' || url.pathname.startsWith('/api/tasks/')
+      url.pathname === '/api/tasks' || url.pathname.startsWith('/api/tasks/') ||
+      url.pathname === '/api/mini' || url.pathname.startsWith('/api/mini/')
     ) {
       return proxyUsersApi(req, res, url, usersApi.port);
     }

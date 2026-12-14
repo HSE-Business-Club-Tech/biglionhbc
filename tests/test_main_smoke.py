@@ -823,6 +823,28 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(transcribe.await_count, 1)
             self.assertEqual(planerka_ctx.bot.send_document.await_count, 1)
 
+    async def test_dashboard_command_adds_only_https_miniapp_button(self):
+        dashboard_url = "https://dashboard.example.ru/"
+        miniapp_url = "https://dashboard.example.ru/mini/"
+        message = FakeMessage(747)
+        with patch.dict(self.main.CFG, {"dashboard": {"url": dashboard_url, "miniapp_url": miniapp_url}}):
+            await self.main.cmd_dashboard(*command(message, []))
+        text, kwargs = message.replies[-1]
+        self.assertIn(dashboard_url, text)
+        self.assertIn("канбан задач", text)
+        button = kwargs["reply_markup"].inline_keyboard[0][0]
+        self.assertEqual(button.text, "Открыть Mini App")
+        self.assertEqual(button.web_app.url, miniapp_url)
+
+        for index, invalid_url in enumerate(("", "http://dashboard.example.ru/mini/"), start=748):
+            with self.subTest(miniapp_url=invalid_url):
+                plain_message = FakeMessage(index)
+                with patch.dict(self.main.CFG, {"dashboard": {"url": dashboard_url, "miniapp_url": invalid_url}}):
+                    await self.main.cmd_dashboard(*command(plain_message, []))
+                plain_text, plain_kwargs = plain_message.replies[-1]
+                self.assertEqual(plain_text, dashboard_url)
+                self.assertNotIn("reply_markup", plain_kwargs)
+
     def test_transcript_parts_preserve_all_words(self):
         text = "Первый фрагмент. Второй фрагмент. Третий фрагмент. " * 500
         parts = self.main.transcript_parts(text, limit=1000)

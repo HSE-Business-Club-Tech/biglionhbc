@@ -3,3 +3,6 @@ secrets/
 data/
 __pycache__/
 .venv/
+miniapp/node_modules/
+miniapp/dist/
+miniapp/.preview*

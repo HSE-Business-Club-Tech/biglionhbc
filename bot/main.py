@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import yaml
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.constants import ChatType
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
@@ -45,6 +45,7 @@ from .knowledge import CheckinParseError, canonical_section, knowledge_matches, 
 from .llm import LLM
 from .meetings import MeetingService, latest_followup, parse_meeting_text
 from .metrics import dept_facts
+from .miniapp_auth import MiniAppAuth
 from .operations import ConflictError, ValidationError
 from .product import parse_idea_change, parse_new_text, parse_project_change, parse_task_change, project_health, slugify
 from .terminal import TerminalError, fallback_plan, forbidden, operation_text, validate_plan
@@ -2169,7 +2170,17 @@ async def cmd_kr(update: Update, ctx):
 
 
 async def cmd_dashboard(update: Update, ctx):
-    await update.effective_message.reply_text(CFG["dashboard"].get("url", "Ссылка на дашборд не задана в config.yaml"))
+    dashboard_cfg = CFG.get("dashboard", {})
+    dashboard_url = dashboard_cfg.get("url") or "Ссылка на дашборд не задана в config.yaml"
+    miniapp_url = str(dashboard_cfg.get("miniapp_url") or "").strip()
+    text = dashboard_url
+    kwargs = {}
+    if miniapp_url.startswith("https://"):
+        text += "\n\nMini App: канбан задач в Telegram."
+        kwargs["reply_markup"] = InlineKeyboardMarkup([[
+            InlineKeyboardButton("Открыть Mini App", web_app=WebAppInfo(url=miniapp_url)),
+        ]])
+    await update.effective_message.reply_text(text, **kwargs)
 
 
 async def cmd_report(update: Update, ctx):
@@ -2741,6 +2752,7 @@ def main():
             db, meeting_service,
             host=os.environ.get("DASHBOARD_API_HOST", dashboard_cfg.get("api_host", "127.0.0.1")),
             port=int(os.environ.get("DASHBOARD_API_PORT", dashboard_cfg.get("api_port", 8081))),
+            mini_auth=MiniAppAuth(db, CFG["telegram_token"]),
         ).start()
     except Exception:
         # Ошибка дополнительного интерфейса не должна останавливать Telegram-бота.

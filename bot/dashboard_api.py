@@ -24,6 +24,7 @@ from .export import task_payloads
 from .gcal import Calendar
 from .invitations import InvitationMailer
 from .meetings import MeetingService
+from .miniapp_auth import MiniAppAuth, MiniAppAuthError
 from .operations import ConflictError, NotFoundError, ValidationError
 
 log = logging.getLogger("clubbot.dashboard")
@@ -168,7 +169,7 @@ class TaskBoard:
     def payload(self):
         return {"tasks": task_payloads(self.db)}
 
-    def update_status(self, task_id, data):
+    def update_status(self, task_id, data, source="dashboard:kanban", actor_id=None):
         if not isinstance(data, dict) or set(data) - {"version", "status"}:
             raise ValidationError("Некорректные данные задачи.")
         version = data.get("version")
@@ -178,15 +179,20 @@ class TaskBoard:
         if status not in self.statuses:
             raise ValidationError("Перетаскивание поддерживает только пять рабочих статусов.")
         task = self.db.ops.update(
-            "task", task_id, {"status": status}, source="dashboard:kanban", expected_version=version,
+            "task", task_id, {"status": status}, source=source, actor_id=actor_id,
+            expected_version=version,
         )
         return {"task": task}
 
 
 class DashboardAPIServer:
-    def __init__(self, db, meeting_service, host="127.0.0.1", port=8081, directory=None, board=None):
+    def __init__(
+        self, db, meeting_service, host="127.0.0.1", port=8081, directory=None, board=None,
+        mini_auth=None,
+    ):
         self.directory = directory or UserDirectory(db, meeting_service)
         self.board = board or TaskBoard(db)
+        self.mini_auth = mini_auth
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -215,17 +221,27 @@ class DashboardAPIServer:
                     raise ValidationError("Слишком большой запрос.")
                 return json.loads(self.rfile.read(length) or b"{}")
 
+            def _mini_principal(self):
+                if not api.mini_auth:
+                    raise MiniAppAuthError("Mini App не настроен на сервере.", status=503)
+                return api.mini_auth.authenticate(self.headers.get("X-Telegram-Init-Data", ""))
+
             def do_GET(self):
                 try:
                     parsed = urlparse(self.path)
                     if parsed.path == "/api/health":
                         return self._json(200, {"ok": True})
+                    if parsed.path == "/api/mini/tasks":
+                        user = self._mini_principal()
+                        return self._json(200, {**api.task_payload(), "user": user})
                     if parsed.path == "/api/tasks":
                         return self._json(200, api.task_payload())
                     if parsed.path == "/api/users":
                         search = parse_qs(parsed.query).get("search", [""])[0]
                         return self._json(200, api.payload(search))
                     return self._json(404, {"error": "Раздел не найден."})
+                except MiniAppAuthError as exc:
+                    return self._json(exc.status, {"error": str(exc)})
                 except Exception:
                     log.exception("Dashboard GET failed")
                     return self._json(500, {"error": "Не удалось загрузить данные дашборда."})
@@ -236,14 +252,22 @@ class DashboardAPIServer:
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
                     path = urlparse(self.path).path
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
+                    mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     user_match = re.fullmatch(r"/api/users/(\d+)", path)
-                    if task_match:
+                    if mini_task_match:
+                        principal = self._mini_principal()
+                        result = api.update_mini_task(
+                            mini_task_match.group(1), self._body(), principal["user_id"],
+                        )
+                    elif task_match:
                         result = api.update_task(task_match.group(1), self._body())
                     elif user_match:
                         result = api.update(int(user_match.group(1)), self._body())
                     else:
                         return self._json(404, {"error": "Объект не найден."})
                     return self._json(200, result)
+                except MiniAppAuthError as exc:
+                    return self._json(exc.status, {"error": str(exc)})
                 except ConflictError as exc:
                     return self._json(409, {"error": str(exc), "current": exc.current})
                 except (ValidationError, NotFoundError) as exc:
@@ -279,6 +303,11 @@ class DashboardAPIServer:
     def update_task(self, task_id, data):
         return self.board.update_status(task_id, data)
 
+    def update_mini_task(self, task_id, data, actor_id):
+        return self.board.update_status(
+            task_id, data, source="miniapp:kanban", actor_id=actor_id,
+        )
+
     def start(self):
         if self.thread and self.thread.is_alive():
             return self
@@ -311,7 +340,8 @@ def main():
     service = MeetingService(
         db, Calendar(caldav_cfg, tz), InvitationMailer(smtp_cfg, tz), tz, cfg=cfg.get("meetings", {}),
     )
-    server = DashboardAPIServer(db, service, args.host, args.port).start()
+    mini_auth = MiniAppAuth(db, os.environ.get("MINIAPP_TELEGRAM_TOKEN") or cfg.get("telegram_token"))
+    server = DashboardAPIServer(db, service, args.host, args.port, mini_auth=mini_auth).start()
     print(f"API дашборда: http://{server.host}:{server.port}", flush=True)
     try:
         threading.Event().wait()

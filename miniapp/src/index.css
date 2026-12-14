@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --primitive-forest-950: oklch(0.25 0.045 155);
+  --primitive-forest-900: oklch(0.31 0.05 155);
+  --primitive-forest-700: oklch(0.46 0.065 155);
+  --primitive-mist-50: oklch(0.975 0.008 145);
+  --primitive-mist-100: oklch(0.945 0.012 145);
+  --primitive-mist-200: oklch(0.895 0.015 145);
+  --primitive-amber-500: oklch(0.7 0.14 72);
+  --primitive-red-600: oklch(0.53 0.19 28);
+
+  --bg: var(--primitive-mist-50);
+  --surface: oklch(0.995 0.003 145);
+  --surface-muted: var(--primitive-mist-100);
+  --text: var(--primitive-forest-950);
+  --text-muted: oklch(0.47 0.025 155);
+  --border: var(--primitive-mist-200);
+  --accent: var(--primitive-amber-500);
+  --accent-text: var(--primitive-forest-950);
+  --danger: var(--primitive-red-600);
+  --focus: var(--primitive-amber-500);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: oklch(0.19 0.025 155);
+  --surface: oklch(0.235 0.03 155);
+  --surface-muted: oklch(0.28 0.032 155);
+  --text: oklch(0.94 0.015 145);
+  --text-muted: oklch(0.76 0.02 145);
+  --border: oklch(0.36 0.035 155);
+  --accent: oklch(0.76 0.13 78);
+  --accent-text: oklch(0.21 0.025 155);
+  --danger: oklch(0.7 0.16 28);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Manrope Variable', 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button,
+select {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button {
+  color: inherit;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

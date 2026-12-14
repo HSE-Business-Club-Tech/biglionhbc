@@ -24,18 +24,23 @@
   bot/voice.py — SpeechKit API v1 для коротких OggOpus, API v2 с приватным Object Storage для длинных записей
   и идемпотентное хранение расшифровок,
   bot/invitations.py — персональные SMTP-письма с .ics, bot/meetings.py — встречи, приглашения и фоллоу-апы,
-  bot/dashboard_api.py — API пользователей и живого канбана с версиями, аудитом и повторной отправкой приглашений,
+  bot/dashboard_api.py — API пользователей, живого канбана и защищённые /api/mini/* с версиями и аудитом,
+  bot/miniapp_auth.py — HMAC-SHA-256-проверка Telegram initData и соответствие Telegram user.id справочнику людей,
   bot/export.py — единое представление задач и выгрузка data.js для дашборда, bot/metrics.py — метрики отчётов,
   bot/seed.json — стартовые задачи/мероприятия/шаблоны.
 - tests/ — изолированные unittest-проверки модели, legacy-миграции, аудита, конфликтов версий,
   разбора продуктовых команд, открытого доступа, подтверждений, встреч, CalDAV/SMTP-адаптеров,
-  API пользователей и канбана, белого списка /terminal, цепочек операций, кнопочного меню, мотивации, санкций,
-  метрик, активности, SpeechKit без сети, расшифровок, идемпотентности /voice и smoke-test main.py;
+  API пользователей и канбана, Telegram initData и Mini App API, белого списка /terminal, цепочек операций,
+  кнопочного меню, мотивации, санкций, метрик, активности, SpeechKit без сети, расшифровок,
+  идемпотентности /voice и smoke-test main.py;
   запуск: `.venv/Scripts/python.exe -m unittest discover -s tests -v` на Windows или `python -m unittest discover -s tests -v`.
 - dashboard/ — страница с вкладками #overview #board #heads #events #depts #users #rhythm;
   статические представления читают data.js, users.js редактирует карточки через /api/users,
   обе доски загружают /api/tasks и меняют статусы через /api/tasks/T… перетаскиванием, select или стрелками.
-  nginx.conf проксирует API только на внутренний bot:8081.
+  dashboard/mini/ — production-сборка первого Mini App; nginx.conf проксирует API только на внутренний bot:8081.
+- miniapp/ — исходники React + TypeScript + Vite, мобильный канбан с @dnd-kit; `npm run build`, `npm run lint`.
+  Vite dev/preview проксирует /api/mini на отдельный API; тестовая подпись есть только в dev server и не попадает
+  в production-сборку. Публичный запуск требует HTTPS и dashboard.miniapp_url.
 - config.example.yaml — образец настроек; реальный config.yaml и ключи в git НЕ кладём.
 - package.json + serve.mjs + dev-users-api.mjs — локальный предпросмотр: `npm run dev -- --port 7100`.
   Предпросмотр запускает отдельный Python API дашборда без Telegram polling. Для изолированной проверки:
@@ -209,7 +214,23 @@
       штатной /drop с подтверждением владельца (status=cancelled), рабочие задачи не менялись. Один ответ /tasks heads
       не доставлен из-за временного Telegram ConnectTimeout; повтор успешен, новых ошибок нет, оба контейнера
       running, RestartCount=0, dashboard HTTP 200. Временный SSH-туннель остановлен.
-- [ ] Следующий этап PRODUCT_SPEC.md: остальной API и Mini App; затем остальные приёмочные проверки на тестовых чатах.
+- [x] Первый вертикальный срез Mini App реализован и проверен локально (2026-12-14): мобильный канбан задач
+      на React + TypeScript + Vite, пять статусов, перетаскивание @dnd-kit и select, фильтры, поиск,
+      оптимистичное обновление с откатом и HTTP 409. bot/miniapp_auth.py проверяет официальную
+      HMAC-SHA-256-подпись Telegram initData, auth_date до 24 часов и user.id в people; GET /api/mini/tasks
+      и PUT /api/mini/tasks/T… не имеют анонимного доступа, токен бота в браузер не передаётся.
+      Запись использует Operations, источник miniapp:kanban и реальный actor_id. main.py передаёт MiniAppAuth
+      в рабочий DashboardAPIServer; /dashboard добавляет Web App-кнопку только для HTTPS dashboard.miniapp_url,
+      сохраняя прежнюю ссылку на дашборд. Production-сборка лежит в dashboard/mini/, dev-подпись в неё не попадает.
+      На отдельной SQLite проверены dev и production preview: мобильные/десктопные viewport без переполнения,
+      33 задачи и 5 колонок, светлая/тёмная темы, реальное перетаскивание, select, фильтры, поиск, refresh,
+      HTTP 401/403/409, сетевой откат и чтение после записи; ошибок консоли и HTTP 404 нет.
+      Пройдены 102 unittest-проверки, npm run build, npm run lint, npm audit --omit=dev (0 уязвимостей)
+      и git diff --check. Production VPS не обновлялся, живой Telegram Mini App ещё не опубликован.
+- [ ] Публикация Mini App: выбрать и делегировать HTTPS-поддомен на VPS 51.250.38.139, выпустить сертификат,
+      открыть наружу только /mini/ и /api/mini/, задать dashboard.miniapp_url, зарегистрировать URL в BotFather
+      и провести живой сценарий Telegram → Mini App → Telegram/дашборд. Старый дашборд и остальные API не открывать.
+- [ ] Следующий этап PRODUCT_SPEC.md: остальные разделы Mini App и приёмочные проверки на тестовых чатах.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
