@@ -174,9 +174,14 @@
 }
 
 .filter-chips button.is-active {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--bg);
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.filter-chips button.is-active:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
 }
 
 .department-select {
