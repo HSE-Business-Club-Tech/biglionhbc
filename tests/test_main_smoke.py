@@ -775,6 +775,54 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.bot.send_document.await_count, 1)
         self.assertNotIn((source.chat_id, source.message_id), self.main.VOICE_PENDING)
 
+    async def test_long_voice_short_text_gets_txt_and_repeat_uses_cache(self):
+        source = self.voice_source(8901)
+        source.voice.duration = 45
+        message = FakeMessage(745)
+        message.reply_to_message = source
+        update, ctx = command(message, [])
+        tasks = []
+        ctx.application = SimpleNamespace(create_task=lambda coroutine, update=None: tasks.append(coroutine))
+        with patch.object(self.main.speechkit, "transcribe", new=AsyncMock(return_value="Короткая расшифровка длинной записи")) as transcribe, \
+             patch.object(self.main.llm, "planerka", new=AsyncMock(return_value={"summary": [], "items": []})) as planerka, \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+            await self.main.cmd_voice(update, ctx)
+            await tasks.pop()
+            self.assertEqual(ctx.bot.send_document.await_count, 1)
+            repeated = FakeMessage(745)
+            repeated.reply_to_message = source
+            repeated_update, repeated_ctx = command(repeated, [])
+            await self.main.cmd_voice(repeated_update, repeated_ctx)
+            self.assertEqual(transcribe.await_count, 1)
+            self.assertEqual(planerka.await_count, 1)
+            self.assertEqual(repeated_ctx.bot.send_document.await_count, 1)
+            self.assertIn("Показан сохранённый разбор", repeated.replies[-1][0])
+        self.assertEqual(self.main.db.one("SELECT COUNT(*) n FROM voice_transcriptions WHERE message_id=?", 8901)["n"], 1)
+
+    async def test_long_voice_planerka_sends_txt_without_transcribing_again(self):
+        source = self.voice_source(8902)
+        source.voice.duration = 45
+        message = FakeMessage(746)
+        message.reply_to_message = source
+        update, ctx = command(message, [])
+        tasks = []
+        ctx.application = SimpleNamespace(create_task=lambda coroutine, update=None: tasks.append(coroutine))
+        with patch.object(self.main.speechkit, "transcribe", new=AsyncMock(return_value="Текст длинной планёрки")) as transcribe:
+            await self.main.cmd_voice(update, ctx)
+            with patch.object(self.main.llm, "planerka", new=AsyncMock(return_value={"summary": [], "items": []})), \
+                 patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+                await tasks.pop()
+            self.assertEqual(ctx.bot.send_document.await_count, 1)
+            planerka_message = FakeMessage(746)
+            planerka_message.reply_to_message = source
+            planerka_update, planerka_ctx = command(planerka_message, [])
+            with patch.object(self.main.llm, "planerka", new=AsyncMock(return_value={"summary": [], "items": []})), \
+                 patch.object(self.main, "notify_heads", new=AsyncMock()), \
+                 patch.object(self.main, "refresh_dashboard", new=AsyncMock()):
+                await self.main.cmd_planerka(planerka_update, planerka_ctx)
+            self.assertEqual(transcribe.await_count, 1)
+            self.assertEqual(planerka_ctx.bot.send_document.await_count, 1)
+
     def test_transcript_parts_preserve_all_words(self):
         text = "Первый фрагмент. Второй фрагмент. Третий фрагмент. " * 500
         parts = self.main.transcript_parts(text, limit=1000)

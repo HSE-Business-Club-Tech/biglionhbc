@@ -618,8 +618,12 @@ def voice_body(row, analysis, cached=False):
     return "\n".join(lines)[:4000]
 
 
-async def send_voice_text_file(ctx, row):
-    if len(row["text"]) <= 1400:
+async def send_voice_text_file(ctx, row, src):
+    media = getattr(src, "voice", None) or getattr(src, "audio", None)
+    is_long = bool(media and speechkit.is_long(
+        getattr(media, "duration", None), getattr(media, "file_size", None),
+    ))
+    if len(row["text"]) <= 1400 and not is_long:
         return
     await ctx.bot.send_document(
         chat_id=row["chat_id"], document=io.BytesIO(row["text"].encode("utf-8")),
@@ -658,7 +662,7 @@ async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE, _background=
                 f"Для {meeting_id} внесите итоги вручную через /followup, чтобы не дублировать задачи."
             )
         await m.reply_text(voice_body(row, cached, cached=True))
-        await send_voice_text_file(ctx, row)
+        await send_voice_text_file(ctx, row, src)
         return
     if meeting_id:
         followup = await process_followup(m, ctx.bot, meeting_id, row["text"])
@@ -690,7 +694,7 @@ async def cmd_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE, _background=
     analysis = {"summary": res.get("summary") or [], "results": results, "pending_review": pending_review}
     save_analysis(db, row["id"], analysis)
     await m.reply_text(voice_body(row, analysis))
-    await send_voice_text_file(ctx, row)
+    await send_voice_text_file(ctx, row, src)
     await refresh_dashboard()
 
 
@@ -704,7 +708,9 @@ async def cmd_planerka(update: Update, ctx: ContextTypes.DEFAULT_TYPE, _backgrou
     text = src.text or src.caption or ""
     if getattr(src, "voice", None) or getattr(src, "audio", None):
         try:
-            text = (await ensure_voice_transcription(m, src))["text"]
+            row = await ensure_voice_transcription(m, src)
+            text = row["text"]
+            await send_voice_text_file(ctx, row, src)
         except SpeechKitError as exc:
             return await m.reply_text(str(exc))
     elif getattr(src, "document", None) and (src.document.file_name or "").endswith((".txt", ".md")):
