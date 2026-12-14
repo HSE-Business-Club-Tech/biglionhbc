@@ -198,11 +198,18 @@
       с --no-network в реальном встроенном браузере проверены перетаскивание на обеих досках, select,
       клавиатура, версии и GET read-back, полное повторное открытие, HTTP 409 без перезаписи и сетевой
       откат; ошибок консоли и HTTP 404 нет. Временный сервер остановлен.
-      Production обновлён до d4f594a: оба контейнера running, RestartCount=0, dashboard HTTP 200,
+      Production обновлён до d9d54f6: оба контейнера running, RestartCount=0, dashboard HTTP 200,
       user_version=7, фоновые задания запустились без ошибок. Боевой GET/PUT через nginx проверен на отдельной
       временной задаче: todo → done → todo, version 1 → 3, done_at очищено, две записи dashboard:kanban
       в audit_log. После проверки временная задача и её тестовый аудит удалены, рабочие задачи не менялись.
-- [ ] Следующий этап PRODUCT_SPEC.md: остальной API и Mini App → приёмочные проверки на тестовых чатах.
+      2026-12-14 проведена приёмка в отдельной группе «Большой Лев · тест» (/bind heads): созданы T102 и T103.
+      /status T102 doing в Telegram отобразился на живой доске после полного повторного открытия; изменение
+      T103 через select и реальное перетаскивание todo → doing → review через nginx дало HTTP 200, версии 2 и 3,
+      источник dashboard:kanban и корректный read-back /tasks heads в Telegram. Обе тестовые задачи затем отменены
+      штатной /drop с подтверждением владельца (status=cancelled), рабочие задачи не менялись. Один ответ /tasks heads
+      не доставлен из-за временного Telegram ConnectTimeout; повтор успешен, новых ошибок нет, оба контейнера
+      running, RestartCount=0, dashboard HTTP 200. Временный SSH-туннель остановлен.
+- [ ] Следующий этап PRODUCT_SPEC.md: остальной API и Mini App; затем остальные приёмочные проверки на тестовых чатах.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
