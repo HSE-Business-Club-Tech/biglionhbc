@@ -24,20 +24,21 @@
   bot/voice.py — SpeechKit API v1 для коротких OggOpus, API v2 с приватным Object Storage для длинных записей
   и идемпотентное хранение расшифровок,
   bot/invitations.py — персональные SMTP-письма с .ics, bot/meetings.py — встречи, приглашения и фоллоу-апы,
-  bot/dashboard_api.py — API раздела «Пользователи» с версиями, аудитом и повторной отправкой приглашений,
-  bot/export.py — выгрузка data.js для дашборда, bot/metrics.py — метрики отчётов,
+  bot/dashboard_api.py — API пользователей и живого канбана с версиями, аудитом и повторной отправкой приглашений,
+  bot/export.py — единое представление задач и выгрузка data.js для дашборда, bot/metrics.py — метрики отчётов,
   bot/seed.json — стартовые задачи/мероприятия/шаблоны.
 - tests/ — изолированные unittest-проверки модели, legacy-миграции, аудита, конфликтов версий,
   разбора продуктовых команд, открытого доступа, подтверждений, встреч, CalDAV/SMTP-адаптеров,
-  API пользователей, белого списка /terminal, цепочек операций, кнопочного меню, мотивации, санкций,
+  API пользователей и канбана, белого списка /terminal, цепочек операций, кнопочного меню, мотивации, санкций,
   метрик, активности, SpeechKit без сети, расшифровок, идемпотентности /voice и smoke-test main.py;
   запуск: `.venv/Scripts/python.exe -m unittest discover -s tests -v` на Windows или `python -m unittest discover -s tests -v`.
 - dashboard/ — страница с вкладками #overview #board #heads #events #depts #users #rhythm;
-  статические представления читают data.js, users.js редактирует карточки через /api/users.
+  статические представления читают data.js, users.js редактирует карточки через /api/users,
+  обе доски загружают /api/tasks и меняют статусы через /api/tasks/T… перетаскиванием, select или стрелками.
   nginx.conf проксирует API только на внутренний bot:8081.
 - config.example.yaml — образец настроек; реальный config.yaml и ключи в git НЕ кладём.
 - package.json + serve.mjs + dev-users-api.mjs — локальный предпросмотр: `npm run dev -- --port 7100`.
-  Раздел «Пользователи» запускает отдельный Python API без Telegram polling. Для изолированной проверки:
+  Предпросмотр запускает отдельный Python API дашборда без Telegram polling. Для изолированной проверки:
   `npm run dev -- --port 7100 --no-network --db-path .preview.db` (CalDAV/SMTP отключены, используется тестовая SQLite).
   Обновить стартовые статические данные — `python tools/build_seed.py`.
 
@@ -197,6 +198,10 @@
       с --no-network в реальном встроенном браузере проверены перетаскивание на обеих досках, select,
       клавиатура, версии и GET read-back, полное повторное открытие, HTTP 409 без перезаписи и сетевой
       откат; ошибок консоли и HTTP 404 нет. Временный сервер остановлен.
+      Production обновлён до d4f594a: оба контейнера running, RestartCount=0, dashboard HTTP 200,
+      user_version=7, фоновые задания запустились без ошибок. Боевой GET/PUT через nginx проверен на отдельной
+      временной задаче: todo → done → todo, version 1 → 3, done_at очищено, две записи dashboard:kanban
+      в audit_log. После проверки временная задача и её тестовый аудит удалены, рабочие задачи не менялись.
 - [ ] Следующий этап PRODUCT_SPEC.md: остальной API и Mini App → приёмочные проверки на тестовых чатах.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
