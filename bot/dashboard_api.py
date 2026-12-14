@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 import yaml
 
 from .db import DB
+from .export import task_payloads
 from .gcal import Calendar
 from .invitations import InvitationMailer
 from .meetings import MeetingService
@@ -156,13 +157,40 @@ class UserDirectory:
                 self.db.x("UPDATE suggestions SET state='done' WHERE id=?", suggestion["id"])
 
 
+class TaskBoard:
+    """Живой канбан: чтение задач и смена статуса через общий Operations."""
+
+    statuses = ("backlog", "todo", "doing", "review", "done")
+
+    def __init__(self, db: DB):
+        self.db = db
+
+    def payload(self):
+        return {"tasks": task_payloads(self.db)}
+
+    def update_status(self, task_id, data):
+        if not isinstance(data, dict) or set(data) - {"version", "status"}:
+            raise ValidationError("Некорректные данные задачи.")
+        version = data.get("version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию задачи.")
+        status = data.get("status")
+        if status not in self.statuses:
+            raise ValidationError("Перетаскивание поддерживает только пять рабочих статусов.")
+        task = self.db.ops.update(
+            "task", task_id, {"status": status}, source="dashboard:kanban", expected_version=version,
+        )
+        return {"task": task}
+
+
 class DashboardAPIServer:
-    def __init__(self, db, meeting_service, host="127.0.0.1", port=8081, directory=None):
+    def __init__(self, db, meeting_service, host="127.0.0.1", port=8081, directory=None, board=None):
         self.directory = directory or UserDirectory(db, meeting_service)
+        self.board = board or TaskBoard(db)
         api = self
 
         class Handler(BaseHTTPRequestHandler):
-            server_version = "BigLionUsers/1.0"
+            server_version = "BigLionDashboard/1.0"
 
             def log_message(self, fmt, *args):
                 log.info("dashboard API: " + fmt, *args)
@@ -192,22 +220,29 @@ class DashboardAPIServer:
                     parsed = urlparse(self.path)
                     if parsed.path == "/api/health":
                         return self._json(200, {"ok": True})
-                    if parsed.path != "/api/users":
-                        return self._json(404, {"error": "Раздел не найден."})
-                    search = parse_qs(parsed.query).get("search", [""])[0]
-                    return self._json(200, api.payload(search))
+                    if parsed.path == "/api/tasks":
+                        return self._json(200, api.task_payload())
+                    if parsed.path == "/api/users":
+                        search = parse_qs(parsed.query).get("search", [""])[0]
+                        return self._json(200, api.payload(search))
+                    return self._json(404, {"error": "Раздел не найден."})
                 except Exception:
                     log.exception("Dashboard GET failed")
-                    return self._json(500, {"error": "Не удалось загрузить пользователей."})
+                    return self._json(500, {"error": "Не удалось загрузить данные дашборда."})
 
             def do_PUT(self):
                 try:
                     if not self._origin_allowed():
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
-                    match = re.fullmatch(r"/api/users/(\d+)", urlparse(self.path).path)
-                    if not match:
-                        return self._json(404, {"error": "Пользователь не найден."})
-                    result = api.update(int(match.group(1)), self._body())
+                    path = urlparse(self.path).path
+                    task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
+                    user_match = re.fullmatch(r"/api/users/(\d+)", path)
+                    if task_match:
+                        result = api.update_task(task_match.group(1), self._body())
+                    elif user_match:
+                        result = api.update(int(user_match.group(1)), self._body())
+                    else:
+                        return self._json(404, {"error": "Объект не найден."})
                     return self._json(200, result)
                 except ConflictError as exc:
                     return self._json(409, {"error": str(exc), "current": exc.current})
@@ -218,7 +253,7 @@ class DashboardAPIServer:
                     return self._json(400, {"error": "Некорректный JSON-запрос."})
                 except Exception:
                     log.exception("Dashboard PUT failed")
-                    return self._json(500, {"error": "Не удалось сохранить карточку."})
+                    return self._json(500, {"error": "Не удалось сохранить изменение."})
 
         self.httpd = ThreadingHTTPServer((host, int(port)), Handler)
         self.httpd.daemon_threads = True
@@ -238,6 +273,12 @@ class DashboardAPIServer:
     def update(self, user_id, data):
         return asyncio.run(self.directory.update_user(user_id, data))
 
+    def task_payload(self):
+        return self.board.payload()
+
+    def update_task(self, task_id, data):
+        return self.board.update_status(task_id, data)
+
     def start(self):
         if self.thread and self.thread.is_alive():
             return self
@@ -254,7 +295,7 @@ class DashboardAPIServer:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Локальный API пользователей дашборда")
+    parser = argparse.ArgumentParser(description="Локальный API дашборда дашборда")
     parser.add_argument("--host", default=os.environ.get("DASHBOARD_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("DASHBOARD_API_PORT", "8081")))
     parser.add_argument("--db-path", default=os.environ.get("DASHBOARD_DB_PATH"))
@@ -271,7 +312,7 @@ def main():
         db, Calendar(caldav_cfg, tz), InvitationMailer(smtp_cfg, tz), tz, cfg=cfg.get("meetings", {}),
     )
     server = DashboardAPIServer(db, service, args.host, args.port).start()
-    print(f"API пользователей: http://{server.host}:{server.port}", flush=True)
+    print(f"API дашборда: http://{server.host}:{server.port}", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

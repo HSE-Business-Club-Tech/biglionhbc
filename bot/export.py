@@ -8,6 +8,19 @@ from pathlib import Path
 from .db import DB, now_iso
 
 
+def task_payloads(db: DB, chats: dict | None = None) -> list[dict]:
+    """Единое представление задач для статического экспорта и живого API."""
+    if chats is None:
+        chats = {c["chat_id"]: c["title"] for c in db.q("SELECT * FROM chats")}
+    return [
+        {k: t[k] for k in ("id", "title", "dept", "owner", "status", "due", "kr", "source", "recurring", "kind", "board",
+                           "stream", "event_id", "project_id", "note")}
+        | {"confirmed": bool(t["confirmed"]), "needs_review": bool(t["needs_review"]), "chat": chats.get(t["chat_id"]),
+           "done_at": t["done_at"], "version": t["version"], "updated_at": t["updated_at"]}
+        for t in db.q("SELECT * FROM tasks WHERE status!='cancelled' ORDER BY due")
+    ]
+
+
 def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live") -> dict:
     depts = json.loads(json.dumps(seed["departments"]))
     leads = {p["dept"]: p["name"] or ("@" + p["username"] if p["username"] else None)
@@ -16,13 +29,7 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
         d["lead"] = leads.get(d["id"], d.get("lead"))
 
     chats = {c["chat_id"]: c["title"] for c in db.q("SELECT * FROM chats")}
-    tasks = [
-        {k: t[k] for k in ("id", "title", "dept", "owner", "status", "due", "kr", "source", "recurring", "kind", "board",
-                           "stream", "event_id", "project_id", "note")}
-        | {"confirmed": bool(t["confirmed"]), "needs_review": bool(t["needs_review"]), "chat": chats.get(t["chat_id"]),
-           "done_at": t["done_at"]}
-        for t in db.q("SELECT * FROM tasks WHERE status!='cancelled' ORDER BY due")
-    ]
+    tasks = task_payloads(db, chats)
     src = {e["id"]: e.get("src") for e in seed.get("events", [])}
     events = [{k: e[k] for k in ("id", "title", "date", "month", "kind", "dept", "status", "place", "note")} | {"src": e["src"] or src.get(e["id"])}
               for e in db.q("SELECT * FROM events WHERE status!='cancelled'")]

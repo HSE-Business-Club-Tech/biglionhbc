@@ -6,7 +6,7 @@ import urllib.request
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from bot.dashboard_api import DashboardAPIServer, UserDirectory
+from bot.dashboard_api import DashboardAPIServer, TaskBoard, UserDirectory
 from bot.db import DB, now_iso
 from bot.operations import ConflictError, ValidationError
 
@@ -85,11 +85,59 @@ class DirectoryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.ops.get("meeting", other["uid"])["version"], 1)
 
 
+class TaskBoardTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = DB(self.tmp.name + "/test.db")
+        self.task = self.db.ops.create("task", {"title": "Подготовить планёрку", "status": "todo"})
+        self.board = TaskBoard(self.db)
+
+    def tearDown(self):
+        self.db.c.close()
+        self.tmp.cleanup()
+
+    def test_update_status_uses_versions_and_audit(self):
+        result = self.board.update_status(self.task["id"], {"version": 1, "status": "doing"})
+        self.assertEqual(result["task"]["status"], "doing")
+        self.assertEqual(result["task"]["version"], 2)
+        history = self.db.ops.history("task", self.task["id"])
+        self.assertEqual(history[0]["source"], "dashboard:kanban")
+        self.assertEqual(history[0]["changes"]["status"], {"from": "todo", "to": "doing"})
+
+    def test_done_timestamp_is_set_and_cleared(self):
+        done = self.board.update_status(self.task["id"], {"version": 1, "status": "done"})["task"]
+        self.assertTrue(done["done_at"])
+        reopened = self.board.update_status(self.task["id"], {"version": 2, "status": "backlog"})["task"]
+        self.assertIsNone(reopened["done_at"])
+        self.assertEqual(reopened["version"], 3)
+
+    def test_invalid_status_or_version_preserves_task(self):
+        invalid = [
+            {"version": 1, "status": "cancelled"},
+            {"version": True, "status": "doing"},
+            {"version": 0, "status": "doing"},
+            {"version": 1, "status": "doing", "title": "Лишнее поле"},
+        ]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                self.board.update_status(self.task["id"], data)
+        current = self.db.ops.get("task", self.task["id"])
+        self.assertEqual((current["status"], current["version"]), ("todo", 1))
+
+    def test_stale_version_returns_current_task(self):
+        self.db.ops.update("task", self.task["id"], {"status": "review"}, expected_version=1)
+        with self.assertRaises(ConflictError) as caught:
+            self.board.update_status(self.task["id"], {"version": 1, "status": "doing"})
+        self.assertEqual(caught.exception.current["status"], "review")
+        self.assertEqual(caught.exception.current["version"], 2)
+
+
 class HttpTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = DB(self.tmp.name + "/test.db")
         self.db.ops.create("person", {"user_id": 42, "username": "ivan", "name": "Иван"})
+        self.task = self.db.ops.create("task", {"title": "Задача канбана", "status": "todo"})
         self.server = DashboardAPIServer(
             self.db, SimpleNamespace(retry_invitations=AsyncMock()), host="127.0.0.1", port=0,
         ).start()
@@ -127,6 +175,38 @@ class HttpTest(unittest.TestCase):
         )
         self.assertEqual(status, 403)
         self.assertEqual(self.db.ops.get("person", 42)["name"], "Иван")
+
+    def test_http_tasks_list_and_update(self):
+        status, payload = self.request("/api/tasks")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["tasks"][0]["id"], self.task["id"])
+        self.assertEqual(payload["tasks"][0]["version"], 1)
+        status, payload = self.request(f"/api/tasks/{self.task['id']}", "PUT", {"version": 1, "status": "doing"})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["task"]["status"], "doing")
+        self.assertEqual(payload["task"]["version"], 2)
+        self.assertEqual(self.db.ops.history("task", self.task["id"])[0]["source"], "dashboard:kanban")
+
+    def test_http_task_rejects_cross_origin_write(self):
+        status, payload = self.request(
+            f"/api/tasks/{self.task['id']}", "PUT", {"version": 1, "status": "doing"},
+            {"Origin": "https://attacker.example"},
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(self.db.ops.get("task", self.task["id"])["status"], "todo")
+
+    def test_http_task_conflict_returns_current_task(self):
+        self.db.ops.update("task", self.task["id"], {"status": "review"}, expected_version=1)
+        status, payload = self.request(f"/api/tasks/{self.task['id']}", "PUT", {"version": 1, "status": "doing"})
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["current"]["status"], "review")
+        self.assertEqual(payload["current"]["version"], 2)
+        self.assertEqual(self.db.ops.get("task", self.task["id"])["status"], "review")
+
+    def test_http_task_rejects_invalid_status(self):
+        status, payload = self.request(f"/api/tasks/{self.task['id']}", "PUT", {"version": 1, "status": "cancelled"})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.db.ops.get("task", self.task["id"])["version"], 1)
 
 
 if __name__ == "__main__":

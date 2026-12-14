@@ -96,26 +96,38 @@ section{margin-bottom:var(--space-10)}
 .chip .c{opacity:.65;margin-left:var(--space-1)}
 .tgl{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--text-xs);color:var(--muted);cursor:pointer;user-select:none}
 /* kanban */
-.kanban{display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));gap:var(--space-3);overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:var(--space-2)}
-.col{background:var(--offset);border-radius:var(--radius-lg);padding:var(--space-3);min-height:160px}
+.kanban{display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));gap:var(--space-3);overflow-x:auto;overscroll-behavior-x:contain;padding:var(--space-1) var(--space-1) var(--space-2)}
+.col{background:var(--offset);border:2px solid transparent;border-radius:var(--radius-lg);padding:var(--space-3);min-height:160px;transition:border-color var(--t),background var(--t)}
 .col h4{margin:0 0 var(--space-3);font-size:var(--text-xs);font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);display:flex;justify-content:space-between}
-.tc{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:var(--space-3);margin-bottom:var(--space-2);box-shadow:var(--shadow-sm)}
+.tc{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:var(--space-3);margin-bottom:var(--space-2);box-shadow:var(--shadow-sm);transition:opacity var(--t),border-color var(--t),box-shadow var(--t)}
+.tc[draggable="true"]{cursor:grab}
+.tc[draggable="true"]:active{cursor:grabbing}
 .tc .tt{font-weight:500;line-height:1.35}
 .tc .meta{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-2)}
+.tc.dragging{opacity:.45}
+.tc.saving{border-color:var(--primary);box-shadow:0 0 0 2px rgba(15,45,105,.1)}
+.tc:focus-visible{outline:3px solid rgba(15,45,105,.3);outline-offset:2px}
+.col.drag-over,.lanes .cell.drag-over{border-color:var(--primary);background:var(--primary-hl)}
+.task-status{display:block;margin-top:var(--space-2)}
+.task-status select{width:100%;min-height:32px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);color:var(--muted);font:inherit;font-size:var(--text-xs);padding:var(--space-1) var(--space-2);cursor:pointer}
+.task-status select:focus{border-color:var(--primary);outline:3px solid rgba(15,45,105,.16);outline-offset:1px}
+.task-status select:disabled{cursor:not-allowed;opacity:.65}
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.kanban-feedback{position:sticky;top:58px;z-index:15}
 .tag{display:inline-block;white-space:nowrap;font-size:var(--text-xs);padding:1px var(--space-2);border-radius:var(--radius-sm);background:var(--offset);color:var(--muted);font-weight:500}
 .tag.dept{background:var(--primary-hl);color:var(--primary)}
 .tag.over{background:var(--error-hl);color:var(--error)}
 .tag.soon{background:var(--warning-hl);color:var(--warning)}
 .tag.ok{background:var(--success-hl);color:var(--success)}
 .tag.unc{background:var(--gold-hl);color:var(--gold)}
-.lanes{display:grid;grid-template-columns:150px minmax(380px,2.2fr) repeat(4,minmax(170px,1fr));gap:var(--space-2);overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:var(--space-2)}
+.lanes{display:grid;grid-template-columns:150px minmax(380px,2.2fr) repeat(4,minmax(170px,1fr));gap:var(--space-2);overflow-x:auto;overscroll-behavior-x:contain;padding:var(--space-1) var(--space-1) var(--space-2)}
 .lanes .hd{font-size:var(--text-xs);font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:var(--space-2) var(--space-3)}
 .lanes .ln{padding:var(--space-3);font-weight:600;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);position:sticky;left:0;z-index:1}
 .lanes .ln small{display:block;font-weight:400;color:var(--muted);font-size:var(--text-xs)}
-.lanes .cell{background:var(--offset);border-radius:var(--radius-md);padding:var(--space-2);min-height:56px}
+.lanes .cell{background:var(--offset);border:2px solid transparent;border-radius:var(--radius-md);padding:calc(var(--space-2) - 1px);min-height:56px;transition:border-color var(--t),background var(--t)}
 .lanes .cell{display:grid;gap:var(--space-2);align-content:start}.lanes .cell.wide{grid-template-columns:1fr 1fr}.lanes .cell .tc{margin:0;padding:var(--space-2) var(--space-3)}
 .tc.mini .tt{font-size:var(--text-xs);font-weight:500}.tc.mini .meta{margin-top:var(--space-1)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-left:var(--space-1);vertical-align:middle}
-@media (max-width:560px){.lanes{grid-template-columns:110px repeat(5,70vw)}.lanes .cell.wide{grid-template-columns:1fr}}
+@media (max-width:560px){.lanes{grid-template-columns:110px repeat(5,70vw)}.lanes .cell.wide{grid-template-columns:1fr}.kanban-feedback{top:52px}}
 .empty{color:var(--muted);font-size:var(--text-xs);text-align:center;padding:var(--space-6) var(--space-2)}
 /* tables */
 .tbl{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
@@ -306,6 +318,8 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     </section>
   </div>
 
+  <div class="form-feedback kanban-feedback" id="kanbanFeedback" role="status" aria-live="polite"></div>
+
   <!-- НАПРАВЛЕНИЯ -->
   <div class="view" id="v-board">
     <section>
@@ -314,6 +328,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
       </div>
       <div class="bar2"><div class="seg" id="kindSeg" role="group" aria-label="Тип задач"></div></div>
       <div class="filters" id="filters" role="group" aria-label="Департамент"></div>
+      <p class="foot">Перетащите карточку в другую колонку или выберите статус внизу карточки. С клавиатуры: Tab до карточки, затем ← или →.</p>
       <div id="deptBoard"></div>
       <div class="legend"><span><span class="dot" style="margin:0 4px 0 0"></span>статус не подтверждён в чатах или на планёрке</span><span><span class="tag rev">проверить</span> бот записал сам, но не уверен</span></div>
     </section>
@@ -325,6 +340,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
       <div class="sh"><h2>Доска главных руководителей</h2><span class="hint">Президент, операционный директор, директор по стратегии</span></div>
       <div class="cnt" id="streamCnt"></div>
       <div class="bar2"><div class="seg" id="kindSegH" role="group" aria-label="Тип задач"></div></div>
+      <p class="foot">Перетаскивание, выбор статуса и стрелки ← / → сохраняют изменения в той же базе, которую использует Telegram-бот.</p>
       <div id="headsBoard"></div>
       <p class="foot">Задачи сюда попадают из чата руководителей, из чатов лидов с руководством и по <span class="cmd">/newtask</span> с меткой <span class="cmd">#лиды</span>, <span class="cmd">#рук</span>, <span class="cmd">#совет</span> или <span class="cmd">#вуз</span>. Поток меняется командой <span class="cmd">/stream T12 совет</span>.</p>
     </section>
@@ -489,8 +505,39 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     return tags.join('');
   }
   function shortEv(e){ let t = e.title.replace(/^Конференция /,'').replace(/«.*$/,'').replace(/^Партнёрский ивент/,'Ивент').replace(/ Закрытого Клуба.*$/,' ЗК').trim(); return t.length > 26 ? t.slice(0,25)+'…' : (t || e.id); }
-  function card(t){ return `<div class="tc"><div class="tt">${esc(t.title)}</div><div class="meta">${tagsFor(t,true)}</div></div>`; }
-  function mini(t){ return `<div class="tc mini"><div class="tt">${esc(t.title)}${t.confirmed?'':'<span class="dot" title="Нужен статус"></span>'}</div><div class="meta">${tagsFor(t,false)}</div></div>`; }
+  let boardApiReady = false;
+  const pendingTasks = new Set();
+  let draggedTaskId = null;
+
+  function taskFeedback(message, kind = '') {
+    $('kanbanFeedback').className = 'form-feedback kanban-feedback' + (kind ? ' ' + kind : '');
+    $('kanbanFeedback').innerHTML = message || '';
+  }
+  async function taskRequest(path, options = {}) {
+    const response = await fetch(path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload.error || `Ошибка запроса: ${response.status}`);
+      error.status = response.status;
+      error.current = payload.current;
+      throw error;
+    }
+    return payload;
+  }
+  function taskCard(t, compact = false){
+    const pending = pendingTasks.has(t.id);
+    const disabled = !boardApiReady || pending;
+    return `<div class="tc${compact ? ' mini' : ''}${pending ? ' saving' : ''}" data-task-id="${esc(t.id)}" draggable="${!disabled}" tabindex="0" aria-label="${esc(t.title)}">
+      <div class="tt">${esc(t.title)}${compact && !t.confirmed ? '<span class="dot" title="Нужен статус"></span>' : ''}</div>
+      <div class="meta">${tagsFor(t,!compact)}</div>
+      <label class="task-status"><span class="visually-hidden">Статус задачи ${esc(t.title)}</span><select data-task-status ${disabled ? 'disabled' : ''}>${COLS.map(([value,name]) => `<option value="${value}" ${t.status === value ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+    </div>`;
+  }
+  function card(t){ return taskCard(t); }
+  function mini(t){ return taskCard(t, true); }
   function seg(el, cur, list, counts, onPick){
     el.innerHTML = list.map(([k,n]) => `<button class="${k===cur?'on':''}" data-k="${k}" aria-pressed="${k===cur}">${n}<span class="c num">${counts[k]??0}</span></button>`).join('');
     el.onclick = e => { const b = e.target.closest('button'); if (b) onPick(b.dataset.k); };
@@ -499,7 +546,104 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
   function swim(rows, list, wideCls){
     return '<div class="hd">' + (wideCls==='st'?'Поток':'Направление') + '</div>' + COLS.map(([k,n]) => `<div class="hd">${n} <span class="num">${list.filter(t=>t.status===k).length}</span></div>`).join('') +
       rows.map(r => `<div class="ln">${esc(r.name)}${r.sub?`<small>${esc(r.sub)}</small>`:''}${r.hint?`<span class="hint2">${esc(r.hint)}</span>`:''}</div>` +
-        COLS.map(([k]) => `<div class="cell ${k==='backlog'?'wide':''}">${list.filter(t=>r.match(t) && t.status===k).map(mini).join('')}</div>`).join('')).join('');
+        COLS.map(([k]) => `<div class="cell ${k==='backlog'?'wide':''}" data-status="${k}">${list.filter(t=>r.match(t) && t.status===k).map(mini).join('')}</div>`).join('')).join('');
+  }
+  async function moveTask(taskId, status){
+    const task = D.tasks.find(item => item.id === taskId);
+    if (!task || !boardApiReady || pendingTasks.has(taskId) || task.status === status || !COLS.some(([key]) => key === status)) return;
+    const previous = { status: task.status, done_at: task.done_at, updated_at: task.updated_at };
+    pendingTasks.add(taskId);
+    task.status = status;
+    taskFeedback(`Сохраняем статус задачи «${esc(task.title)}»…`, 'busy');
+    renderTaskBoards(taskId);
+    try {
+      const payload = await taskRequest(`/api/tasks/${encodeURIComponent(taskId)}`, {
+        method: 'PUT', body: JSON.stringify({ version: task.version, status }),
+      });
+      Object.assign(task, payload.task);
+      taskFeedback(`Готово: «${esc(task.title)}» → ${esc(COLS.find(([key]) => key === task.status)?.[1] || task.status)}.`, 'success');
+    } catch (error) {
+      if (error.status === 409 && error.current) {
+        Object.assign(task, error.current);
+        taskFeedback('Задача уже изменилась в другом окне или в Telegram. Показана актуальная версия — повторите перенос, если он всё ещё нужен.', 'error');
+      } else {
+        Object.assign(task, previous);
+        taskFeedback(`Не удалось сохранить статус: ${esc(error.message)}. Изменение отменено.`, 'error');
+      }
+    } finally {
+      pendingTasks.delete(taskId);
+      renderTaskBoards(taskId);
+    }
+  }
+  async function loadLiveTasks(){
+    taskFeedback('Загружаем актуальные задачи…', 'busy');
+    try {
+      const payload = await taskRequest('/api/tasks', { cache: 'no-store' });
+      const tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
+      D.tasks.splice(0, D.tasks.length, ...tasks);
+      deptTasks.splice(0, deptTasks.length, ...tasks.filter(t => t.board !== 'heads'));
+      headsTasks.splice(0, headsTasks.length, ...tasks.filter(t => t.board === 'heads'));
+      boardApiReady = true;
+      taskFeedback('');
+    } catch (error) {
+      boardApiReady = false;
+      taskFeedback(`Не удалось загрузить актуальные задачи: ${esc(error.message)}. Перетаскивание отключено — обновите страницу.`, 'error');
+    } finally {
+      renderTaskBoards();
+    }
+  }
+  function clearDrag(){
+    draggedTaskId = null;
+    document.querySelectorAll('.drag-over,.dragging').forEach(el => el.classList.remove('drag-over','dragging'));
+  }
+  for (const boardId of ['deptBoard','headsBoard']) {
+    const boardElement = $(boardId);
+    boardElement.addEventListener('dragstart', event => {
+      const element = event.target.closest('.tc[data-task-id]');
+      if (!element || !boardApiReady || pendingTasks.has(element.dataset.taskId)) return event.preventDefault();
+      draggedTaskId = element.dataset.taskId;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', draggedTaskId);
+      requestAnimationFrame(() => element.classList.add('dragging'));
+    });
+    boardElement.addEventListener('dragend', clearDrag);
+    boardElement.addEventListener('dragover', event => {
+      const zone = event.target.closest('.col[data-status],.cell[data-status]');
+      if (!zone || !draggedTaskId) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.drag-over').forEach(el => { if (el !== zone) el.classList.remove('drag-over'); });
+      zone.classList.add('drag-over');
+    });
+    boardElement.addEventListener('dragleave', event => {
+      const zone = event.target.closest('.col[data-status],.cell[data-status]');
+      if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('drag-over');
+    });
+    boardElement.addEventListener('drop', event => {
+      const zone = event.target.closest('.col[data-status],.cell[data-status]');
+      if (!zone || !draggedTaskId) return;
+      event.preventDefault();
+      const taskId = draggedTaskId;
+      clearDrag();
+      moveTask(taskId, zone.dataset.status);
+    });
+    boardElement.addEventListener('change', event => {
+      const select = event.target.closest('select[data-task-status]');
+      if (!select) return;
+      const element = select.closest('.tc[data-task-id]');
+      if (element) moveTask(element.dataset.taskId, select.value);
+    });
+    boardElement.addEventListener('keydown', event => {
+      if (event.target.closest('select') || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      const element = event.target.closest('.tc[data-task-id]');
+      if (!element) return;
+      const task = D.tasks.find(item => item.id === element.dataset.taskId);
+      const index = COLS.findIndex(([key]) => key === task?.status);
+      const next = index + (event.key === 'ArrowRight' ? 1 : -1);
+      if (index < 0 || next < 0 || next >= COLS.length) return;
+      event.preventDefault();
+      moveTask(task.id, COLS[next][0]);
+    });
   }
   function cycleTable(list){
     if (!list.length) return '<div class="card"><div class="empty">Регулярных циклов пока нет. Бот добавит их из фраз вроде «каждый понедельник» или по <span class="cmd">/newtask … #регуляр</span></div></div>';
@@ -583,20 +727,21 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     el.className = 'kanban';
     el.innerHTML = COLS.map(([k,n]) => {
       const items = list.filter(t => t.status === k);
-      return `<div class="col"><h4>${n}<span class="num">${items.length}</span></h4>${items.map(card).join('') || '<div class="empty">Пусто</div>'}</div>`;
+      return `<div class="col" data-status="${k}"><h4>${n}<span class="num">${items.length}</span></h4>${items.map(card).join('') || '<div class="empty">Пусто</div>'}</div>`;
     }).join('');
   }
   $('filters').addEventListener('click', e => { const b = e.target.closest('.chip'); if(!b) return; curDept = b.dataset.d; renderFilters(); renderBoard(); });
   $('onlyRisk').addEventListener('change', renderBoard);
-  renderFilters(); renderBoard();
 
   /* ---------- доска руководства ---------- */
   let curKindH = 'all';
-  $('streamCnt').innerHTML = D.streams.map(s => {
-    const ts = headsTasks.filter(t => t.stream===s.id && t.status!=='done');
-    const ov = ts.filter(isOver).length;
-    return `<div class="card"><div class="l">${esc(s.name)}</div><div class="v num">${ts.length}</div><div class="s">${ov?`<span style="color:var(--error)">просрочено ${ov}</span>`:'открытых задач'}</div></div>`;
-  }).join('');
+  function renderStreamCounts(){
+    $('streamCnt').innerHTML = D.streams.map(s => {
+      const ts = headsTasks.filter(t => t.stream===s.id && t.status!=='done');
+      const ov = ts.filter(isOver).length;
+      return `<div class="card"><div class="l">${esc(s.name)}</div><div class="v num">${ts.length}</div><div class="s">${ov?`<span style="color:var(--error)">просрочено ${ov}</span>`:'открытых задач'}</div></div>`;
+    }).join('');
+  }
   function renderHeads(){
     seg($('kindSegH'), curKindH, KINDS, countKinds(headsTasks), k => { curKindH = k; renderHeads(); });
     const list = headsTasks.filter(t => curKindH==='all' || t.kind===curKindH).sort((a,b) => (a.due||'9999').localeCompare(b.due||'9999'));
@@ -605,7 +750,18 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
     el.className = 'lanes st';
     el.innerHTML = swim(D.streams.map(s => ({name:s.name, hint:s.hint, match:t=>t.stream===s.id})), list, 'st');
   }
-  renderHeads();
+  function renderTaskBoards(focusTaskId){
+    renderFilters();
+    renderBoard();
+    renderHeads();
+    renderStreamCounts();
+    if (focusTaskId) {
+      const element = Array.from(document.querySelectorAll('.tc[data-task-id]')).find(item => item.dataset.taskId === focusTaskId);
+      element?.focus({ preventScroll: true });
+    }
+  }
+  renderTaskBoards();
+  loadLiveTasks();
 
   /* ---------- мероприятия ---------- */
   const marks = (D.event_reminders || [30,14,7,3,1]);
