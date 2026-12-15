@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0d1321">
+<meta name="theme-color" content="#f7f9fc">
 <link rel="icon" type="image/png" href="/favicon.png">
 <title>Бизнес-Клуб ВШЭ · Управленческий дашборд</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,20 +18,21 @@
   --text-xl:clamp(1.5rem,1.2rem + 1.25vw,2.25rem);
   --space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.25rem;--space-6:1.5rem;--space-8:2rem;--space-10:2.5rem;--space-12:3rem;
   --primitive-navy-950:oklch(0.17 0.030 256);--primitive-navy-900:oklch(0.205 0.038 256);--primitive-navy-850:oklch(0.245 0.047 256);--primitive-navy-800:oklch(0.30 0.065 256);--primitive-navy-700:oklch(0.39 0.070 256);
+  --primitive-paper-0:oklch(0.998 0.002 250);--primitive-paper-50:oklch(0.985 0.006 250);--primitive-blue-700:oklch(0.45 0.115 256);--primitive-blue-800:oklch(0.38 0.105 256);--primitive-blue-100:oklch(0.94 0.025 252);
   --primitive-blue-300:oklch(0.80 0.090 252);--primitive-blue-200:oklch(0.86 0.065 252);--primitive-ink-50:oklch(0.965 0.012 250);--primitive-ink-200:oklch(0.80 0.028 250);--primitive-gold-400:oklch(0.80 0.110 82);
-  --bg:var(--primitive-navy-950);--surface:var(--primitive-navy-900);--surface-2:var(--primitive-navy-850);--offset:var(--primitive-navy-800);--border:var(--primitive-navy-700);--divider:oklch(0.32 0.048 256);
-  --text:var(--primitive-ink-50);--muted:var(--primitive-ink-200);--faint:oklch(0.69 0.035 250);
-  --primary:var(--primitive-blue-300);--primary-hover:var(--primitive-blue-200);--primary-hl:var(--primitive-navy-800);
-  --action:var(--primitive-blue-300);--action-hover:var(--primitive-blue-200);--action-text:var(--primitive-navy-950);--focus:var(--primitive-gold-400);
-  --success:oklch(0.80 0.140 155);--success-hl:oklch(0.29 0.050 165);
-  --warning:oklch(0.82 0.120 70);--warning-hl:oklch(0.31 0.055 60);
-  --error:oklch(0.76 0.140 12);--error-hl:oklch(0.31 0.065 15);
-  --gold:var(--primitive-gold-400);--gold-hl:oklch(0.31 0.050 82);
+  --bg:var(--primitive-paper-50);--surface:var(--primitive-paper-0);--surface-2:oklch(0.965 0.012 250);--offset:var(--primitive-blue-100);--border:oklch(0.86 0.025 250);--divider:oklch(0.89 0.018 250);
+  --text:var(--primitive-navy-950);--muted:oklch(0.45 0.035 250);--faint:oklch(0.50 0.025 250);
+  --primary:var(--primitive-blue-700);--primary-hover:var(--primitive-blue-800);--primary-hl:var(--primitive-blue-100);
+  --action:var(--primitive-blue-700);--action-hover:var(--primitive-blue-800);--action-text:var(--primitive-paper-0);--focus:var(--primitive-gold-400);
+  --success:oklch(0.48 0.130 155);--success-hl:oklch(0.93 0.035 165);
+  --warning:oklch(0.50 0.130 65);--warning-hl:oklch(0.94 0.040 60);
+  --error:oklch(0.52 0.160 15);--error-hl:oklch(0.94 0.035 15);
+  --gold:oklch(0.55 0.110 82);--gold-hl:oklch(0.94 0.035 82);
   --radius-sm:.375rem;--radius-md:.5rem;--radius-lg:.75rem;
-  --shadow-sm:0 1px 2px oklch(0.10 0.025 256 / .32);--shadow-md:0 8px 24px oklch(0.10 0.025 256 / .38);
+  --shadow-sm:0 1px 2px oklch(0.30 0.035 256 / .08);--shadow-md:0 8px 24px oklch(0.30 0.035 256 / .12);
   --t:180ms cubic-bezier(.16,1,.3,1);
   --font:'Onest','Segoe UI',system-ui,sans-serif;
-  color-scheme:dark;
+  color-scheme:light;
 }
 *{box-sizing:border-box}
 html{scroll-padding-top:7rem}
@@ -276,12 +277,12 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
 @media (max-width:900px){.grid3{grid-template-columns:1fr}.cnt{grid-template-columns:1fr 1fr}.evc{grid-template-columns:90px 1fr}.evc .rdw{grid-column:1/-1}}
 @media (max-width:560px){.cal{display:none}.calhd{display:none}.lanes.st{grid-template-columns:120px repeat(5,72vw)}.evc{grid-template-columns:1fr}}
 
-/* Фирменная глубокая синяя тема: компонентный слой */
+/* Светлая фирменная тема: компонентный слой */
 html{background:var(--bg)}
-body{background:radial-gradient(circle at 88% -12%,var(--primitive-navy-800),transparent 38%),var(--bg);background-attachment:fixed}
+body{background:var(--bg)}
 header.top{background:var(--surface);color:var(--text);border-bottom:1px solid var(--border)}
-.mark{background:var(--gold);color:var(--action-text)}
-.pill.seed{color:var(--text)}
+.mark{background:var(--gold);color:var(--primitive-navy-950)}
+.pill.seed{background:var(--surface-2);color:var(--text)}
 .chip.on,.btn.primary,.cal .dc.today .n{background:var(--action);border-color:var(--action);color:var(--action-text)}
 .btn.primary:hover{background:var(--action-hover);border-color:var(--action-hover)}
 .notice{border-color:var(--gold)}
