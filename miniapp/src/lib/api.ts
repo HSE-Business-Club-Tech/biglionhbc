@@ -1,11 +1,18 @@
-import type { Task, TasksResponse, TaskStatus } from '../types'
+import type {
+  FollowupInput,
+  FollowupSaveResponse,
+  MeetingsResponse,
+  Task,
+  TasksResponse,
+  TaskStatus,
+} from '../types'
 import { getInitData } from './telegram'
 
 export class ApiError extends Error {
   status: number
-  current?: Task
+  current?: unknown
 
-  constructor(message: string, status: number, current?: Task) {
+  constructor(message: string, status: number, current?: unknown) {
     super(message)
     this.status = status
     this.current = current
@@ -45,5 +52,16 @@ export function updateTaskStatus(task: Task, status: TaskStatus) {
   return request<{ task: Task }>(`/tasks/${encodeURIComponent(task.id)}`, {
     method: 'PUT',
     body: JSON.stringify({ version: task.version, status }),
+  })
+}
+
+export function loadMeetings() {
+  return request<MeetingsResponse>('/meetings')
+}
+
+export function saveFollowup(meetingId: string, input: FollowupInput) {
+  return request<FollowupSaveResponse>(`/meetings/${encodeURIComponent(meetingId)}/followup`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
   })
 }

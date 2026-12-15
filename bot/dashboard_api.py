@@ -23,7 +23,7 @@ from .db import DB
 from .export import task_payloads
 from .gcal import Calendar
 from .invitations import InvitationMailer
-from .meetings import MeetingService
+from .meetings import MeetingService, latest_followup
 from .miniapp_auth import MiniAppAuth, MiniAppAuthError
 from .operations import ConflictError, NotFoundError, ValidationError
 
@@ -185,6 +185,67 @@ class TaskBoard:
         return {"task": task}
 
 
+class MiniMeetings:
+    """Встречи и ручное редактирование фоллоу-апов для Telegram Mini App."""
+
+    def __init__(self, db: DB, meeting_service: MeetingService):
+        self.db = db
+        self.meeting_service = meeting_service
+
+    @staticmethod
+    def _items(value, field):
+        if not isinstance(value, list) or len(value) > 100:
+            raise ValidationError(f"Поле {field} должно быть списком не более чем из 100 пунктов.")
+        result = []
+        for item in value:
+            if not isinstance(item, str) or len(item.strip()) > 2000:
+                raise ValidationError(f"Некорректный пункт в поле {field}.")
+            if item.strip():
+                result.append(item.strip())
+        return result
+
+    def _chat_payload(self, meeting):
+        chats = {row["chat_id"]: row["title"] for row in self.db.q("SELECT chat_id,title FROM chats")}
+        return [
+            {"chat_id": chat_id, "title": chats.get(chat_id) or str(chat_id)}
+            for chat_id in self.meeting_service.recipients_for(meeting)
+        ]
+
+    def _payload(self, meeting):
+        return {
+            **meeting,
+            "followup": latest_followup(self.db, meeting["uid"]),
+            "recipient_chats": self._chat_payload(meeting),
+        }
+
+    def payload(self):
+        self.meeting_service.sync(now=self.meeting_service.now(), mark_reminders=False)
+        meetings = self.db.ops.list("meeting", limit=1000)
+        return {"meetings": [self._payload(meeting) for meeting in meetings]}
+
+    def save_followup(self, meeting_id, data, actor_id):
+        fields = {"version", "summary", "decisions", "tasks", "state"}
+        if not isinstance(data, dict) or set(data) != fields:
+            raise ValidationError("Передайте версию, итоги, решения, поручения и состояние фоллоу-апа.")
+        summary = data.get("summary")
+        if not isinstance(summary, str) or not summary.strip() or len(summary.strip()) > 20000:
+            raise ValidationError("Итоги должны содержать от 1 до 20000 символов.")
+        followup = self.meeting_service.save_followup(
+            meeting_id,
+            summary=summary,
+            decisions=self._items(data.get("decisions"), "decisions"),
+            tasks=self._items(data.get("tasks"), "tasks"),
+            state=data.get("state"),
+            expected_version=data.get("version"),
+            actor_id=actor_id,
+            source="miniapp:followup",
+        )
+        return {
+            "meeting": self._payload(self.db.ops.require("meeting", meeting_id)),
+            "followup": followup,
+        }
+
+
 class DashboardAPIServer:
     def __init__(
         self, db, meeting_service, host="127.0.0.1", port=8081, directory=None, board=None,
@@ -192,6 +253,7 @@ class DashboardAPIServer:
     ):
         self.directory = directory or UserDirectory(db, meeting_service)
         self.board = board or TaskBoard(db)
+        self.meetings = MiniMeetings(db, meeting_service)
         self.mini_auth = mini_auth
         api = self
 
@@ -234,6 +296,9 @@ class DashboardAPIServer:
                     if parsed.path == "/api/mini/tasks":
                         user = self._mini_principal()
                         return self._json(200, {**api.task_payload(), "user": user})
+                    if parsed.path == "/api/mini/meetings":
+                        user = self._mini_principal()
+                        return self._json(200, {**api.meetings_payload(), "user": user})
                     if parsed.path == "/api/tasks":
                         return self._json(200, api.task_payload())
                     if parsed.path == "/api/users":
@@ -253,11 +318,17 @@ class DashboardAPIServer:
                     path = urlparse(self.path).path
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
+                    mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
                     user_match = re.fullmatch(r"/api/users/(\d+)", path)
                     if mini_task_match:
                         principal = self._mini_principal()
                         result = api.update_mini_task(
                             mini_task_match.group(1), self._body(), principal["user_id"],
+                        )
+                    elif mini_followup_match:
+                        principal = self._mini_principal()
+                        result = api.update_mini_followup(
+                            mini_followup_match.group(1), self._body(), principal["user_id"],
                         )
                     elif task_match:
                         result = api.update_task(task_match.group(1), self._body())
@@ -307,6 +378,12 @@ class DashboardAPIServer:
         return self.board.update_status(
             task_id, data, source="miniapp:kanban", actor_id=actor_id,
         )
+
+    def meetings_payload(self):
+        return self.meetings.payload()
+
+    def update_mini_followup(self, meeting_id, data, actor_id):
+        return self.meetings.save_followup(meeting_id, data, actor_id)
 
     def start(self):
         if self.thread and self.thread.is_alive():

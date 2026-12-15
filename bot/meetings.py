@@ -5,6 +5,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .db import now_iso
+from .operations import ConflictError, ValidationError
 
 
 HANDLE_RE = re.compile(r"(?<!\w)@[A-Za-z0-9_]+")
@@ -201,6 +202,71 @@ class MeetingService:
             "status": "cancelled", "closure_state": "neutral", "followup_reminded_at": None,
         }, actor_id=actor_id, source="confirm:meeting_cancel", expected_version=meeting["version"])
         return updated, cancel_results
+
+    def recipients_for(self, meeting):
+        """Обязательные чаты итогов: настройки встречи, её чат и чат руководителей."""
+        recipients = list(meeting.get("delivery_chat_ids") or [])
+        if meeting.get("chat_id") is not None:
+            recipients.append(meeting["chat_id"])
+        heads = self.db.one("SELECT chat_id FROM chats WHERE kind='heads'")
+        if heads:
+            recipients.append(heads["chat_id"])
+        return list(dict.fromkeys(recipients))
+
+    def save_followup(
+        self, meeting_id, summary, decisions, tasks, state, expected_version,
+        actor_id=None, source="miniapp:followup",
+    ):
+        """Сохранить ручную редакцию итогов без разбора ИИ и отправки сообщений."""
+        meeting = self.db.ops.require("meeting", meeting_id)
+        if meeting["status"] == "cancelled":
+            raise ValidationError("Встреча отменена: фоллоу-ап не требуется.")
+        summary = summary.strip() if isinstance(summary, str) else ""
+        if not summary:
+            raise ValidationError("Введите текст итогов встречи.")
+        if state not in ("draft", "ready"):
+            raise ValidationError("Фоллоу-ап можно сохранить черновиком или готовым к доставке.")
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 0:
+            raise ValidationError("Укажите актуальную версию фоллоу-апа.")
+
+        existing = latest_followup(self.db, meeting_id)
+        if existing and existing["version"] != expected_version:
+            raise ConflictError("followup", existing["id"], existing)
+        if not existing and expected_version != 0:
+            raise ValidationError("Фоллоу-ап ещё не создан. Обновите карточку встречи.")
+
+        recipients = self.recipients_for(meeting)
+        content_changed = not existing or any(
+            existing.get(field) != value for field, value in (
+                ("summary", summary), ("decisions", decisions), ("tasks", tasks),
+                ("recipients", recipients),
+            )
+        )
+        editor_state = "draft" if existing and existing["state"] == "draft" else "ready"
+        if existing and not content_changed and state == editor_state:
+            return existing
+
+        deliveries = (
+            [{"chat_id": chat_id, "state": "pending"} for chat_id in recipients]
+            if content_changed else existing.get("deliveries") or []
+        )
+        data = {
+            "meeting_id": meeting_id, "summary": summary, "decisions": decisions, "tasks": tasks,
+            "recipients": recipients, "deliveries": deliveries,
+            "links": re.findall(r"https?://\S+", summary), "state": state,
+            "pending_review": existing.get("pending_review", 0) if existing else 0,
+        }
+        if existing:
+            updated = self.db.ops.update(
+                "followup", existing["id"], data, actor_id=actor_id, source=source,
+                expected_version=existing["version"],
+            )
+        else:
+            updated = self.db.ops.create(
+                "followup", data, actor_id=actor_id, source=source,
+            )
+        self.sync(now=self.now(), mark_reminders=False)
+        return updated
 
     def start_followup(self, meeting_id, summary, recipients, actor_id=None):
         meeting = self.db.ops.require("meeting", meeting_id)

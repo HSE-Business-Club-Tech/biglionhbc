@@ -46,3 +46,80 @@ export function formatDue(due: string | null) {
   if (!year || !month || !day) return due
   return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(new Date(year, month - 1, day))
 }
+
+export type MeetingStatus = 'planned' | 'done' | 'cancelled'
+export type ClosureState = 'neutral' | 'yellow' | 'green' | 'red'
+export type FollowupState = 'draft' | 'ready' | 'partial' | 'delivered' | 'error'
+
+export interface Invitation {
+  handle: string
+  user_id?: number
+  name?: string | null
+  email?: string
+  state: string
+  error?: string | null
+}
+
+export interface Delivery {
+  chat_id: number
+  state: 'pending' | 'delivered' | 'error'
+  delivered_at?: string | null
+  message_id?: number | null
+  error?: string | null
+}
+
+export interface Followup {
+  id: string
+  meeting_id: string
+  summary: string
+  decisions: string[]
+  tasks: string[]
+  links: string[]
+  recipients: number[]
+  deliveries: Delivery[]
+  state: FollowupState
+  pending_review: number
+  version: number
+  updated_at: string | null
+}
+
+export interface RecipientChat {
+  chat_id: number
+  title: string
+}
+
+export interface Meeting {
+  uid: string
+  title: string
+  start: string | null
+  end: string | null
+  status: MeetingStatus
+  closure_state: ClosureState
+  participants: string[]
+  invitations: Invitation[]
+  recipient_chats: RecipientChat[]
+  calendar_url: string | null
+  calendar_error: string | null
+  dept: string | null
+  project_id: string | null
+  version: number
+  followup: Followup | null
+}
+
+export interface MeetingsResponse {
+  meetings: Meeting[]
+  user: MiniUser
+}
+
+export interface FollowupInput {
+  version: number
+  summary: string
+  decisions: string[]
+  tasks: string[]
+  state: 'draft' | 'ready'
+}
+
+export interface FollowupSaveResponse {
+  meeting: Meeting
+  followup: Followup
+}
