@@ -1,4 +1,4 @@
-"""Проверка Telegram Mini App initData и принадлежности пользователя клубу."""
+"""Проверка Telegram Mini App initData и принадлежности пользователя Клубу."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +15,7 @@ class MiniAppAuthError(Exception):
 
 
 class MiniAppAuth:
-    """Проверяет подпись, свежесть initData и наличие пользователя в клубе."""
+    """Проверяет подпись, свежесть initData и наличие пользователя в Клубе."""
 
     def __init__(self, db, bot_token, max_age_seconds=24 * 60 * 60, clock=time.time):
         self.db = db
@@ -67,7 +67,7 @@ class MiniAppAuth:
         )
         if not person:
             raise MiniAppAuthError(
-                "Бот пока не знает этого пользователя. Сначала напишите сообщение в рабочем чате клуба.",
+                "Бот пока не знает этого пользователя. Сначала напишите сообщение в рабочем чате Клуба.",
                 status=403,
             )
         return {
