@@ -1,6 +1,8 @@
 import type {
   FollowupInput,
   FollowupSaveResponse,
+  MeetingCreateInput,
+  MeetingCreateResponse,
   MeetingsResponse,
   Task,
   TasksResponse,
@@ -57,6 +59,13 @@ export function updateTaskStatus(task: Task, status: TaskStatus) {
 
 export function loadMeetings() {
   return request<MeetingsResponse>('/meetings')
+}
+
+export function createMeeting(input: MeetingCreateInput) {
+  return request<MeetingCreateResponse>('/meetings', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
 }
 
 export function saveFollowup(meetingId: string, input: FollowupInput) {

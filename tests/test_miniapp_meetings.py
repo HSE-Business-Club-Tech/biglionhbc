@@ -93,6 +93,17 @@ class MiniAppMeetingsHttpTest(unittest.TestCase):
         data.update(changes)
         return data
 
+    def create_data(self, **changes):
+        data = {
+            "title": "Новая партнёрская встреча",
+            "start": "2026-12-16T18:00",
+            "end": "2026-12-16T19:30",
+            "participants": ["@ivan"],
+            "delivery_chat_ids": [-1001],
+        }
+        data.update(changes)
+        return data
+
     def test_list_returns_meeting_followup_and_recipient_chats(self):
         status, payload = self.request("/api/mini/meetings")
         self.assertEqual(status, 200)
@@ -182,6 +193,87 @@ class MiniAppMeetingsHttpTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(self.db.q("SELECT * FROM followups"), [])
+
+    def test_create_meeting_uses_shared_calendar_mailer_actor_and_options(self):
+        ivan = self.db.ops.get("person", 42)
+        self.db.ops.update("person", 42, {"email": "ivan@example.ru"}, expected_version=ivan["version"])
+        self.db.ops.create("person", {"user_id": 43, "username": "anna", "name": "Анна"})
+        reviews = []
+        self.service.suggest = lambda meeting_id, reason: reviews.append((meeting_id, reason))
+
+        class FakeCalendar:
+            enabled = True
+            default_minutes = 60
+
+            def __init__(self):
+                self.created = []
+
+            async def create(self, title, start, end=None, description="", uid=None):
+                self.created.append({"title": title, "start": start, "end": end, "uid": uid})
+                return f"https://caldav.test/{uid}.ics", f"https://caldav.test/{uid}.ics"
+
+        class FakeMailer:
+            def __init__(self):
+                self.calls = []
+
+            async def send(self, meeting, recipients, method="REQUEST", sequence=0):
+                self.calls.append([item["email"] for item in recipients])
+                return [{**item, "state": "sent", "error": None} for item in recipients]
+
+        calendar = FakeCalendar()
+        mailer = FakeMailer()
+        self.service.calendar = calendar
+        self.service.mailer = mailer
+        status, payload = self.request(
+            "/api/mini/meetings", "POST", self.create_data(participants=["@ivan", "@anna"]),
+        )
+        self.assertEqual(status, 201)
+        meeting = payload["meeting"]
+        self.assertEqual(meeting["created_by"], 42)
+        self.assertEqual(meeting["start"], "2026-12-16T18:00+03:00")
+        self.assertEqual(meeting["end"], "2026-12-16T19:30+03:00")
+        self.assertEqual(meeting["participants"], ["@ivan", "@anna"])
+        self.assertIsNone(meeting["calendar_error"])
+        self.assertEqual(len(calendar.created), 1)
+        self.assertEqual(mailer.calls, [["ivan@example.ru"]])
+        self.assertEqual(
+            {item["handle"]: item["state"] for item in meeting["invitations"]},
+            {"@ivan": "sent", "@anna": "missing_email"},
+        )
+        self.assertEqual(len(reviews), 1)
+        self.assertIn("@anna", reviews[0][1])
+        self.assertEqual(
+            [item["chat_id"] for item in meeting["recipient_chats"]], [-1001, -1002],
+        )
+        history = self.db.ops.history("meeting", meeting["uid"])
+        self.assertEqual(len(history), 2)
+        self.assertTrue(all(item["source"] == "miniapp:meeting" for item in history))
+        self.assertTrue(all(item["actor_id"] == 42 for item in history))
+
+        status, options = self.request("/api/mini/meetings")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            {person["username"] for person in options["people"]}, {"ivan", "anna"},
+        )
+        self.assertEqual(options["default_delivery_chat_ids"], [-1002])
+        self.assertEqual(
+            {chat["chat_id"] for chat in options["delivery_chats"]}, {-1001, -1002},
+        )
+
+    def test_create_meeting_validates_fields_chats_dates_and_signature(self):
+        invalid_payloads = [
+            self.create_data(title=""),
+            self.create_data(end="2026-12-16T18:00"),
+            self.create_data(participants=["ivan"]),
+            self.create_data(delivery_chat_ids=[-999]),
+            self.create_data(chat_id=-1001),
+        ]
+        for data in invalid_payloads:
+            status, _ = self.request("/api/mini/meetings", "POST", data)
+            self.assertEqual(status, 400)
+        status, _ = self.request("/api/mini/meetings", "POST", self.create_data(), signed=False)
+        self.assertEqual(status, 401)
+        self.assertEqual(len(self.db.q("SELECT * FROM meetings")), 1)
 
     def test_meetings_require_telegram_signature(self):
         status, _ = self.request("/api/mini/meetings", signed=False)

@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import threading
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -186,7 +187,7 @@ class TaskBoard:
 
 
 class MiniMeetings:
-    """Встречи и ручное редактирование фоллоу-апов для Telegram Mini App."""
+    """Создание встреч и ручное редактирование фоллоу-апов для Telegram Mini App."""
 
     def __init__(self, db: DB, meeting_service: MeetingService):
         self.db = db
@@ -203,6 +204,43 @@ class MiniMeetings:
             if item.strip():
                 result.append(item.strip())
         return result
+
+    @staticmethod
+    def _participants(value):
+        if not isinstance(value, list) or len(value) > 50:
+            raise ValidationError("Участники должны быть списком не более чем из 50 Telegram-ников.")
+        result = []
+        for handle in value:
+            if not isinstance(handle, str) or not re.fullmatch(r"@[A-Za-z0-9_]{1,32}", handle):
+                raise ValidationError("Участник должен быть указан как @username.")
+            normalized = "@" + handle[1:].lower()
+            if normalized not in result:
+                result.append(normalized)
+        return result
+
+    def _delivery_chat_ids(self, value):
+        if not isinstance(value, list) or len(value) > 50:
+            raise ValidationError("Чаты доставки должны быть списком не более чем из 50 значений.")
+        result = []
+        for chat_id in value:
+            if isinstance(chat_id, bool) or not isinstance(chat_id, int):
+                raise ValidationError("Некорректный идентификатор чата доставки.")
+            if not self.db.ops.get("chat", chat_id):
+                raise ValidationError(f"Чат {chat_id} не привязан к боту.")
+            if chat_id not in result:
+                result.append(chat_id)
+        return result
+
+    def _meeting_datetime(self, value, field):
+        if not isinstance(value, str) or not value.strip():
+            raise ValidationError("Укажите начало и окончание встречи.")
+        try:
+            result = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise ValidationError(f"Некорректные дата и время: {field}.") from exc
+        if result.tzinfo is None:
+            result = result.replace(tzinfo=self.meeting_service.tz)
+        return result.astimezone(self.meeting_service.tz)
 
     def _chat_payload(self, meeting):
         chats = {row["chat_id"]: row["title"] for row in self.db.q("SELECT chat_id,title FROM chats")}
@@ -221,7 +259,49 @@ class MiniMeetings:
     def payload(self):
         self.meeting_service.sync(now=self.meeting_service.now(), mark_reminders=False)
         meetings = self.db.ops.list("meeting", limit=1000)
-        return {"meetings": [self._payload(meeting) for meeting in meetings]}
+        people = [
+            {
+                "user_id": person["user_id"], "username": person["username"],
+                "name": person.get("name") or person["username"], "email": person.get("email"),
+            }
+            for person in self.db.ops.list("person", limit=5000) if person.get("username")
+        ]
+        chats = [
+            {"chat_id": chat["chat_id"], "title": chat.get("title") or str(chat["chat_id"]), "kind": chat.get("kind")}
+            for chat in self.db.ops.list("chat", limit=500)
+        ]
+        return {
+            "meetings": [self._payload(meeting) for meeting in meetings],
+            "people": people,
+            "delivery_chats": chats,
+            "default_delivery_chat_ids": self.meeting_service.recipients_for({}),
+        }
+
+    async def create(self, data, actor_id):
+        fields = {"title", "start", "end", "participants", "delivery_chat_ids"}
+        if not isinstance(data, dict) or set(data) != fields:
+            raise ValidationError("Передайте название, начало, окончание, участников и чаты доставки.")
+        title = data.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
+            raise ValidationError("Название встречи должно содержать от 1 до 200 символов.")
+        start = self._meeting_datetime(data.get("start"), "начало")
+        end = self._meeting_datetime(data.get("end"), "окончание")
+        if end <= start:
+            raise ValidationError("Окончание встречи должно быть позже начала.")
+        if end - start > timedelta(days=7):
+            raise ValidationError("Встреча не может длиться больше 7 суток.")
+        created = await self.meeting_service.create(
+            {
+                "title": title.strip(),
+                "start": start.isoformat(timespec="minutes"),
+                "end": end.isoformat(timespec="minutes"),
+                "participants": self._participants(data.get("participants")),
+                "delivery_chat_ids": self._delivery_chat_ids(data.get("delivery_chat_ids")),
+            },
+            actor_id=actor_id,
+            source="miniapp:meeting",
+        )
+        return {"meeting": self._payload(created)}
 
     def save_followup(self, meeting_id, data, actor_id):
         fields = {"version", "summary", "decisions", "tasks", "state"}
@@ -311,6 +391,28 @@ class DashboardAPIServer:
                     log.exception("Dashboard GET failed")
                     return self._json(500, {"error": "Не удалось загрузить данные дашборда."})
 
+            def do_POST(self):
+                try:
+                    if not self._origin_allowed():
+                        return self._json(403, {"error": "Запрос с другого источника отклонён."})
+                    if urlparse(self.path).path != "/api/mini/meetings":
+                        return self._json(404, {"error": "Раздел не найден."})
+                    principal = self._mini_principal()
+                    result = api.create_mini_meeting(self._body(), principal["user_id"])
+                    return self._json(201, result)
+                except MiniAppAuthError as exc:
+                    return self._json(exc.status, {"error": str(exc)})
+                except ConflictError as exc:
+                    return self._json(409, {"error": str(exc), "current": exc.current})
+                except (ValidationError, NotFoundError) as exc:
+                    code = 404 if isinstance(exc, NotFoundError) else 400
+                    return self._json(code, {"error": str(exc)})
+                except (ValueError, TypeError, json.JSONDecodeError):
+                    return self._json(400, {"error": "Некорректный JSON-запрос."})
+                except Exception:
+                    log.exception("Dashboard POST failed")
+                    return self._json(500, {"error": "Не удалось создать встречу."})
+
             def do_PUT(self):
                 try:
                     if not self._origin_allowed():
@@ -381,6 +483,9 @@ class DashboardAPIServer:
 
     def meetings_payload(self):
         return self.meetings.payload()
+
+    def create_mini_meeting(self, data, actor_id):
+        return asyncio.run(self.meetings.create(data, actor_id))
 
     def update_mini_followup(self, meeting_id, data, actor_id):
         return self.meetings.save_followup(meeting_id, data, actor_id)

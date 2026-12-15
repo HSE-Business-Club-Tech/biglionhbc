@@ -106,9 +106,35 @@ export interface Meeting {
   followup: Followup | null
 }
 
+export interface MeetingPerson {
+  user_id: number
+  username: string
+  name: string
+  email: string | null
+}
+
+export interface DeliveryChat extends RecipientChat {
+  kind: string | null
+}
+
 export interface MeetingsResponse {
   meetings: Meeting[]
+  people: MeetingPerson[]
+  delivery_chats: DeliveryChat[]
+  default_delivery_chat_ids: number[]
   user: MiniUser
+}
+
+export interface MeetingCreateInput {
+  title: string
+  start: string
+  end: string
+  participants: string[]
+  delivery_chat_ids: number[]
+}
+
+export interface MeetingCreateResponse {
+  meeting: Meeting
 }
 
 export interface FollowupInput {
