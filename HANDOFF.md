@@ -37,8 +37,9 @@
 - dashboard/ — страница с вкладками #overview #board #heads #events #depts #users #rhythm;
   статические представления читают data.js, users.js редактирует карточки через /api/users,
   обе доски загружают /api/tasks и меняют статусы через /api/tasks/T… перетаскиванием, select или стрелками.
-  dashboard/mini/ — production-сборка первого Mini App; nginx.conf проксирует API только на внутренний bot:8081.
-- miniapp/ — исходники React + TypeScript + Vite, мобильный канбан с @dnd-kit; `npm run build`, `npm run lint`.
+  dashboard/mini/ — production-сборка Mini App с задачами и встречами; Caddy публикует только её и /api/mini/*.
+- miniapp/ — исходники React + TypeScript + Vite, мобильный канбан с @dnd-kit и редактор фоллоу-апов;
+  `npm run build`, `npm run lint`.
   Vite dev/preview проксирует /api/mini на отдельный API; тестовая подпись есть только в dev server и не попадает
   в production-сборку. Публичный запуск требует HTTPS и dashboard.miniapp_url.
 - config.example.yaml — образец настроек; реальный config.yaml и ключи в git НЕ кладём.
@@ -273,6 +274,24 @@
       дала 0 задач и 0 записей аудита, статический data.js тестового маркера не содержит. Рабочие задачи
       не менялись. Это проверка подписанного API, а не утверждение о ручном перетаскивании пользователем.
       Следующий этап PRODUCT_SPEC.md — остальные разделы Mini App и дальнейшие приёмочные сценарии.
+- [x] Раздел встреч и фоллоу-апов Mini App опубликован (2026-12-15, коммит ce775f3): нижняя навигация
+      объединяет «Задачи» и «Встречи». Во встречах есть фильтры ближайших/без итогов/всех, поиск, участники,
+      приглашения, состояние замыкания и обязательные чаты доставки. Редактор сохраняет итоги, решения и поручения
+      как draft или ready через GET /api/mini/meetings и PUT /api/mini/meetings/M…/followup с Telegram-подписью,
+      expected_version и аудитом miniapp:followup. Изменение содержания сбрасывает доставки в pending, сохраняет
+      pending_review; no-op не понижает delivered и не увеличивает версию. Mini App не отправляет сообщения,
+      не создаёт задачи и не подтверждает разбор автоматически. Создание встреч остаётся командой /meeting.
+      Пройдены 109 unittest, npm build/lint, npm audit --omit=dev (0 уязвимостей) и git diff --check.
+      В реальном headless Edge проверены сохранение и read-back после перезагрузки, замкнутая и отменённая встречи,
+      ширины 375/768/1024/1440 без переполнения, мобильные touch targets и отсутствие ошибок консоли/HTTP.
+      Перед production-обновлением сохранены config.backup.20261215_194740.yaml и согласованный SQLite backup
+      club.backup.20261215_194740.db. Все 3 контейнера running, RestartCount=0, user_version=7, integrity_check=ok.
+      Caddy автоматически выпустил новый Let's Encrypt-сертификат; публичные проверки: /mini/ 200,
+      /api/mini/meetings без подписи 401, / и /api/tasks 404. На отдельной временной встрече подписанные
+      публичные GET и PUT вернули 200, фоллоу-ап version=1 сохранился и прочитался повторно; actor_id=583017523,
+      source=miniapp:followup, новых задач нет, доставки остались pending. Временные meeting/followup/audit
+      удалены, маркера нет также в data.js; рабочие встречи не менялись. Ручной живой вход владельца именно
+      в новый раздел «Встречи» ещё не подтверждён.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
