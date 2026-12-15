@@ -104,7 +104,8 @@
     }
     $('usersList').innerHTML = filtered.map(user => {
       const name = user.name || (user.username ? '@' + user.username : `ID ${user.user_id}`);
-      const meta = [user.username ? '@' + user.username : `ID ${user.user_id}`, user.email || 'Email не указан'].join(' · ');
+      const telegram = user.user_id < 0 ? 'Telegram не привязан' : (user.username ? '@' + user.username : `ID ${user.user_id}`);
+      const meta = [telegram, user.email || 'Email не указан'].join(' · ');
       return `<button type="button" class="user-row ${String(user.user_id) === String(selectedId) ? 'active' : ''}" data-id="${user.user_id}" aria-pressed="${String(user.user_id) === String(selectedId)}">
         <span><span class="nm">${esc(name)}</span><span class="meta2">${esc(meta)}</span></span>
         <span class="tag ${user.email ? 'ok' : 'unc'}">${user.email ? 'email указан' : 'нет email'}</span>

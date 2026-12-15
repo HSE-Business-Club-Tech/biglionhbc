@@ -1,7 +1,7 @@
 // Сгенерировано tools/build_seed.py из bot/seed.json. В рабочем режиме файл перезаписывает бот.
 window.CLUB_DATA = {
  "meta": {
-  "updated_at": "2026-12-03T19:34:23+03:00",
+  "updated_at": "2026-12-16T00:38:12+03:00",
   "mode": "seed",
   "source": "Стратегия Бизнес-клуба ВШЭ 2026–2027",
   "year": "2026–2027"
@@ -328,55 +328,154 @@ window.CLUB_DATA = {
   {
    "id": "lead",
    "name": "Руководство",
-   "lead": null,
-   "note": "Президент, операционный директор, директор по стратегии"
+   "lead": "Дима Пальчиков",
+   "note": "Президент, координатор и советник Клуба"
   },
   {
    "id": "event",
-   "name": "Event & Project",
-   "lead": null
+   "name": "Event",
+   "lead": "Вика Гливина"
   },
   {
    "id": "sp",
    "name": "Speakers & Partners",
-   "lead": null
+   "lead": "Кристина Прокудина"
   },
   {
    "id": "mkt",
    "name": "Marketing",
-   "lead": null
+   "lead": "Аня Ли"
   },
   {
    "id": "brand",
    "name": "Branding",
-   "lead": null
+   "lead": "Федя Кузнецов"
   },
   {
    "id": "prod",
    "name": "Production",
-   "lead": null
+   "lead": "Настя Кочеткова"
   },
   {
    "id": "it",
    "name": "IT",
-   "lead": null
+   "lead": "Инсаф Мингазов"
   },
   {
    "id": "admin",
    "name": "Administration",
-   "lead": null
+   "lead": "Вероника Надточей"
   },
   {
    "id": "hr",
    "name": "HR",
-   "lead": null
+   "lead": "Соня-Милана Заева"
   },
   {
    "id": "zk",
    "name": "Закрытый Клуб",
-   "lead": null
+   "lead": "Соня Конотоп"
   }
  ],
+ "directions": [
+  {
+   "code": "admin",
+   "name": "Administration",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "brand",
+   "name": "Branding",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "event",
+   "name": "Event",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "hr",
+   "name": "HR",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "it",
+   "name": "IT",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "lead",
+   "name": "Руководство",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "mkt",
+   "name": "Marketing",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "prod",
+   "name": "Production",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "sp",
+   "name": "Speakers & Partners",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  },
+  {
+   "code": "zk",
+   "name": "Закрытый Клуб",
+   "description": null,
+   "state": "active",
+   "created_at": "2026-12-16T00:38:12+03:00",
+   "updated_at": "2026-12-16T00:38:12+03:00",
+   "version": 1
+  }
+ ],
+ "ideas": [],
+ "knowledge": [],
+ "motivations": [],
+ "sanctions": [],
+ "metrics": [],
+ "activity": [],
+ "projects": [],
  "objectives": [
   {
    "id": "O1",
@@ -548,7 +647,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T05",
@@ -569,7 +670,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T06",
@@ -590,7 +693,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T31",
@@ -611,7 +716,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T50",
@@ -632,7 +739,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T61",
@@ -653,7 +762,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T71",
@@ -674,7 +785,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T90",
@@ -695,7 +808,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "R01",
@@ -716,7 +831,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "R03",
@@ -737,7 +854,9 @@ window.CLUB_DATA = {
    "confirmed": true,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T10",
@@ -758,7 +877,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T12",
@@ -779,7 +900,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T40",
@@ -800,7 +923,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T11",
@@ -821,7 +946,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "R02",
@@ -842,7 +969,9 @@ window.CLUB_DATA = {
    "confirmed": true,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T04",
@@ -863,7 +992,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T13",
@@ -884,7 +1015,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T20",
@@ -905,7 +1038,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T60",
@@ -926,7 +1061,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T03",
@@ -947,7 +1084,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T32",
@@ -968,7 +1107,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T41",
@@ -989,7 +1130,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T51",
@@ -1010,7 +1153,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T62",
@@ -1031,7 +1176,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T01",
@@ -1052,7 +1199,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T30",
@@ -1073,7 +1222,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T70",
@@ -1094,7 +1245,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T80",
@@ -1115,7 +1268,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T81",
@@ -1136,7 +1291,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T91",
@@ -1157,7 +1314,9 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   },
   {
    "id": "T92",
@@ -1178,10 +1337,14 @@ window.CLUB_DATA = {
    "confirmed": false,
    "needs_review": false,
    "chat": null,
-   "done_at": null
+   "done_at": null,
+   "version": 1,
+   "updated_at": null
   }
  ],
  "meetings": [],
+ "calendar_events": [],
+ "followups": [],
  "decisions": [],
  "lead_reports": [],
  "first_report": "2027-01-01"

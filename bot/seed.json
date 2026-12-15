@@ -3,53 +3,53 @@
   {
    "id": "lead",
    "name": "Руководство",
-   "lead": null,
-   "note": "Президент, операционный директор, директор по стратегии"
+   "lead": "Дима Пальчиков",
+   "note": "Президент, координатор и советник Клуба"
   },
   {
    "id": "event",
-   "name": "Event & Project",
-   "lead": null
+   "name": "Event",
+   "lead": "Вика Гливина"
   },
   {
    "id": "sp",
    "name": "Speakers & Partners",
-   "lead": null
+   "lead": "Кристина Прокудина"
   },
   {
    "id": "mkt",
    "name": "Marketing",
-   "lead": null
+   "lead": "Аня Ли"
   },
   {
    "id": "brand",
    "name": "Branding",
-   "lead": null
+   "lead": "Федя Кузнецов"
   },
   {
    "id": "prod",
    "name": "Production",
-   "lead": null
+   "lead": "Настя Кочеткова"
   },
   {
    "id": "it",
    "name": "IT",
-   "lead": null
+   "lead": "Инсаф Мингазов"
   },
   {
    "id": "admin",
    "name": "Administration",
-   "lead": null
+   "lead": "Вероника Надточей"
   },
   {
    "id": "hr",
    "name": "HR",
-   "lead": null
+   "lead": "Соня-Милана Заева"
   },
   {
    "id": "zk",
    "name": "Закрытый Клуб",
-   "lead": null
+   "lead": "Соня Конотоп"
   }
  ],
  "objectives": [
