@@ -89,12 +89,44 @@ class TaskBoardTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = DB(self.tmp.name + "/test.db")
+        self.db.ops.create("direction", {"code": "event", "name": "Event"})
         self.task = self.db.ops.create("task", {"title": "Подготовить планёрку", "status": "todo"})
         self.board = TaskBoard(self.db)
 
     def tearDown(self):
         self.db.c.close()
         self.tmp.cleanup()
+
+    def test_create_task_uses_shared_operations_and_audit(self):
+        result = self.board.create({
+            "title": "  Подготовить афишу  ", "dept": "event", "owner": " Анна ",
+            "due": "2026-12-20", "kind": "project", "status": "backlog", "note": " Два варианта ",
+        })
+        task = result["task"]
+        self.assertEqual(task["title"], "Подготовить афишу")
+        self.assertEqual(task["owner"], "Анна")
+        self.assertEqual(task["note"], "Два варианта")
+        self.assertEqual(task["board"], "dept")
+        self.assertEqual(task["kind"], "project")
+        self.assertTrue(task["confirmed"])
+        history = self.db.ops.history("task", task["id"])
+        self.assertEqual(history[0]["source"], "dashboard:kanban")
+        self.assertEqual(history[0]["action"], "create")
+
+    def test_create_task_rejects_invalid_fields(self):
+        invalid = [
+            {"title": "", "dept": "event"},
+            {"title": "Задача", "dept": "missing"},
+            {"title": "Задача", "dept": "event", "due": "20.12.2026"},
+            {"title": "Задача", "dept": "event", "due": 0},
+            {"title": "Задача", "dept": "event", "kind": "recurring"},
+            {"title": "Задача", "dept": "event", "status": "cancelled"},
+            {"title": "Задача", "dept": "event", "unknown": "поле"},
+        ]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                self.board.create(data)
+        self.assertEqual(len(self.db.ops.list("task")), 1)
 
     def test_update_status_uses_versions_and_audit(self):
         result = self.board.update_status(self.task["id"], {"version": 1, "status": "doing"})
@@ -137,6 +169,7 @@ class HttpTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = DB(self.tmp.name + "/test.db")
         self.db.ops.create("person", {"user_id": 42, "username": "ivan", "name": "Иван"})
+        self.db.ops.create("direction", {"code": "event", "name": "Event"})
         self.task = self.db.ops.create("task", {"title": "Задача канбана", "status": "todo"})
         self.server = DashboardAPIServer(
             self.db, SimpleNamespace(retry_invitations=AsyncMock()), host="127.0.0.1", port=0,
@@ -186,6 +219,26 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(payload["task"]["status"], "doing")
         self.assertEqual(payload["task"]["version"], 2)
         self.assertEqual(self.db.ops.history("task", self.task["id"])[0]["source"], "dashboard:kanban")
+
+    def test_http_create_task_and_read_back(self):
+        status, payload = self.request("/api/tasks", "POST", {
+            "title": "Новая задача из дашборда", "dept": "event", "owner": "Иван",
+            "due": "2026-12-22", "kind": "ops", "status": "todo", "note": "Проверка",
+        })
+        self.assertEqual(status, 201)
+        created = payload["task"]
+        self.assertEqual(created["dept"], "event")
+        status, payload = self.request("/api/tasks")
+        self.assertEqual(status, 200)
+        self.assertIn(created["id"], [task["id"] for task in payload["tasks"]])
+
+    def test_http_create_task_rejects_cross_origin_write(self):
+        status, payload = self.request(
+            "/api/tasks", "POST", {"title": "Чужая задача", "dept": "event"},
+            {"Origin": "https://attacker.example"},
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(len(self.db.ops.list("task")), 1)
 
     def test_http_task_rejects_cross_origin_write(self):
         status, payload = self.request(

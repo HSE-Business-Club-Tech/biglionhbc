@@ -217,6 +217,12 @@ footer{color:var(--muted);font-size:var(--text-xs);padding-bottom:var(--space-8)
 .seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
 .seg button .c{opacity:.6;margin-left:var(--space-1)}
 .bar2{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap;margin-bottom:var(--space-4)}
+.board-actions{display:flex;gap:var(--space-3);align-items:center;flex-wrap:wrap}
+.task-create{margin-bottom:var(--space-4);border-color:var(--primitive-blue-300)}
+.task-create .user-editor-head{margin-bottom:var(--space-4)}
+.task-create h3{margin:0;font-size:var(--text-base)}
+.task-create .form-actions{margin-top:var(--space-4)}
+@media (max-width:640px){.board-actions{align-items:flex-start}.board-actions .btn{width:100%}}
 .tag.k-project{background:var(--primary-hl);color:var(--primary)}
 .tag.k-ops{background:var(--offset);color:var(--muted)}
 .tag.k-recurring{background:var(--success-hl);color:var(--success)}
@@ -351,8 +357,26 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   <div class="view" id="v-board">
     <section>
       <div class="sh"><h2>Канбан направлений</h2>
-        <label class="tgl"><input type="checkbox" id="onlyRisk"> Только просрочки и ближайшие 14 дней</label>
+        <div class="board-actions">
+          <button class="btn primary" type="button" id="openTaskForm" aria-controls="taskForm" aria-expanded="false" disabled>+ Добавить задачу</button>
+          <label class="tgl"><input type="checkbox" id="onlyRisk"> Только просрочки и ближайшие 14 дней</label>
+        </div>
       </div>
+      <form class="card pad task-create" id="taskForm" hidden autocomplete="off">
+        <div class="user-editor-head"><h3>Новая задача направления</h3><button class="btn secondary icon" type="button" id="closeTaskForm" aria-label="Закрыть форму">×</button></div>
+        <div class="form-grid">
+          <label class="field full"><span>Название задачи *</span><input id="taskTitle" maxlength="500" required placeholder="Что нужно сделать?"></label>
+          <label class="field"><span>Направление *</span><select id="taskDept" required></select></label>
+          <label class="field"><span>Ответственный</span><input id="taskOwner" maxlength="200" placeholder="Имя или @username"></label>
+          <label class="field"><span>Срок</span><input id="taskDue" type="date"></label>
+          <label class="field"><span>Тип</span><select id="taskKind"><option value="ops">Операционная</option><option value="project">Стратегический проект</option></select></label>
+          <label class="field"><span>Стартовый статус</span><select id="taskStatus"><option value="backlog">Бэклог</option><option value="todo" selected>К работе</option><option value="doing">В работе</option><option value="review">На проверке</option><option value="done">Готово</option></select></label>
+          <label class="field full"><span>Примечание</span><textarea id="taskNote" maxlength="2000" placeholder="Контекст, ссылка или критерий результата"></textarea></label>
+        </div>
+        <div class="form-feedback" id="taskFormFeedback" role="status" aria-live="polite"></div>
+        <div class="form-actions"><button class="btn primary" type="submit" id="createTask">Создать задачу</button><button class="btn secondary" type="button" id="cancelTask">Отмена</button></div>
+        <p class="foot">Задача сохранится в общей базе и станет доступна боту, дашборду и Mini App.</p>
+      </form>
       <div class="bar2"><div class="seg" id="kindSeg" role="group" aria-label="Тип задач"></div></div>
       <div class="filters" id="filters" role="group" aria-label="Департамент"></div>
       <p class="foot">Перетащите карточку в другую колонку или выберите статус внизу карточки. С клавиатуры: Tab до карточки, затем ← или →.</p>
@@ -554,6 +578,70 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     }
     return payload;
   }
+  let creatingTask = false;
+  const activeDirectionCodes = new Set((D.directions || []).filter(item => item.state === 'active').map(item => item.code));
+  $('taskDept').innerHTML = D.departments.filter(item => !activeDirectionCodes.size || activeDirectionCodes.has(item.id))
+    .map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
+  function taskFormFeedback(message, kind = '') {
+    $('taskFormFeedback').className = 'form-feedback' + (kind ? ' ' + kind : '');
+    $('taskFormFeedback').textContent = message;
+  }
+  function syncTaskCreateControls() {
+    $('openTaskForm').disabled = !boardApiReady || creatingTask;
+    $('createTask').disabled = !boardApiReady || creatingTask;
+    $('createTask').textContent = creatingTask ? 'Создаём…' : 'Создать задачу';
+  }
+  function closeTaskEditor() {
+    if (creatingTask) return;
+    $('taskForm').hidden = true;
+    $('openTaskForm').setAttribute('aria-expanded', 'false');
+    $('taskForm').reset();
+    taskFormFeedback('');
+  }
+  $('openTaskForm').addEventListener('click', () => {
+    if (!boardApiReady || creatingTask) return;
+    $('taskForm').hidden = false;
+    $('openTaskForm').setAttribute('aria-expanded', 'true');
+    if (curDept !== 'all' && Array.from($('taskDept').options).some(option => option.value === curDept)) $('taskDept').value = curDept;
+    taskFormFeedback('');
+    $('taskTitle').focus();
+  });
+  $('closeTaskForm').addEventListener('click', closeTaskEditor);
+  $('cancelTask').addEventListener('click', closeTaskEditor);
+  $('taskForm').addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); closeTaskEditor(); $('openTaskForm').focus(); }
+  });
+  $('taskForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!boardApiReady || creatingTask || !$('taskForm').reportValidity()) return;
+    creatingTask = true;
+    syncTaskCreateControls();
+    taskFormFeedback('Сохраняем задачу в общей базе…', 'busy');
+    try {
+      const payload = await taskRequest('/api/tasks', {
+        method: 'POST', body: JSON.stringify({
+          title: $('taskTitle').value, dept: $('taskDept').value, owner: $('taskOwner').value,
+          due: $('taskDue').value || null, kind: $('taskKind').value, status: $('taskStatus').value,
+          note: $('taskNote').value,
+        }),
+      });
+      const task = payload.task;
+      D.tasks.push(task);
+      deptTasks.push(task);
+      curDept = task.dept;
+      curKind = 'all';
+      $('onlyRisk').checked = false;
+      creatingTask = false;
+      closeTaskEditor();
+      syncTaskCreateControls();
+      renderTaskBoards(task.id);
+      taskFeedback(`Задача «${esc(task.title)}» создана и доступна боту.`, 'success');
+    } catch (error) {
+      creatingTask = false;
+      syncTaskCreateControls();
+      taskFormFeedback(`Не удалось создать задачу: ${error.message}`, 'error');
+    }
+  });
   function taskCard(t, compact = false){
     const pending = pendingTasks.has(t.id);
     const disabled = !boardApiReady || pending;
@@ -616,6 +704,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
       boardApiReady = false;
       taskFeedback(`Не удалось загрузить актуальные задачи: ${esc(error.message)}. Перетаскивание отключено — обновите страницу.`, 'error');
     } finally {
+      syncTaskCreateControls();
       renderTaskBoards();
     }
   }

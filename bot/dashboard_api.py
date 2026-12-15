@@ -185,6 +185,45 @@ class TaskBoard:
         )
         return {"task": task}
 
+    def create(self, data):
+        fields = {"title", "dept", "owner", "due", "kind", "status", "note"}
+        if not isinstance(data, dict) or set(data) - fields:
+            raise ValidationError("Некорректные данные новой задачи.")
+        title = data.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 500:
+            raise ValidationError("Название задачи должно содержать от 1 до 500 символов.")
+        dept = data.get("dept")
+        direction = self.db.ops.get("direction", dept) if isinstance(dept, str) else None
+        if not direction or direction.get("state") != "active":
+            raise ValidationError("Выберите активное направление.")
+        owner = data.get("owner")
+        if owner is not None and (not isinstance(owner, str) or len(owner.strip()) > 200):
+            raise ValidationError("Ответственный должен быть строкой не длиннее 200 символов.")
+        note = data.get("note")
+        if note is not None and (not isinstance(note, str) or len(note.strip()) > 2000):
+            raise ValidationError("Примечание должно быть строкой не длиннее 2000 символов.")
+        due = data.get("due")
+        if due is not None and not isinstance(due, str):
+            raise ValidationError("Некорректный срок задачи.")
+        if due:
+            try:
+                datetime.strptime(due, "%Y-%m-%d")
+            except ValueError as exc:
+                raise ValidationError("Срок задачи должен быть в формате ГГГГ-ММ-ДД.") from exc
+        kind = data.get("kind") or "ops"
+        if kind not in {"ops", "project"}:
+            raise ValidationError("Новая задача может быть операционной или проектной.")
+        status = data.get("status") or "todo"
+        if status not in self.statuses:
+            raise ValidationError("Выберите один из пяти рабочих статусов.")
+        created = self.db.ops.create("task", {
+            "title": title.strip(), "dept": dept, "owner": owner.strip() if owner else None,
+            "due": due or None, "kind": kind, "status": status,
+            "note": note.strip() if note else None, "board": "dept", "confirmed": 1,
+        }, source="dashboard:kanban")
+        task = next(item for item in task_payloads(self.db) if item["id"] == created["id"])
+        return {"task": task}
+
 
 class MiniMeetings:
     """Создание встреч и ручное редактирование фоллоу-апов для Telegram Mini App."""
@@ -395,10 +434,14 @@ class DashboardAPIServer:
                 try:
                     if not self._origin_allowed():
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
-                    if urlparse(self.path).path != "/api/mini/meetings":
+                    path = urlparse(self.path).path
+                    if path == "/api/tasks":
+                        result = api.create_task(self._body())
+                    elif path == "/api/mini/meetings":
+                        principal = self._mini_principal()
+                        result = api.create_mini_meeting(self._body(), principal["user_id"])
+                    else:
                         return self._json(404, {"error": "Раздел не найден."})
-                    principal = self._mini_principal()
-                    result = api.create_mini_meeting(self._body(), principal["user_id"])
                     return self._json(201, result)
                 except MiniAppAuthError as exc:
                     return self._json(exc.status, {"error": str(exc)})
@@ -411,7 +454,7 @@ class DashboardAPIServer:
                     return self._json(400, {"error": "Некорректный JSON-запрос."})
                 except Exception:
                     log.exception("Dashboard POST failed")
-                    return self._json(500, {"error": "Не удалось создать встречу."})
+                    return self._json(500, {"error": "Не удалось создать объект."})
 
             def do_PUT(self):
                 try:
@@ -475,6 +518,9 @@ class DashboardAPIServer:
 
     def update_task(self, task_id, data):
         return self.board.update_status(task_id, data)
+
+    def create_task(self, data):
+        return self.board.create(data)
 
     def update_mini_task(self, task_id, data, actor_id):
         return self.board.update_status(
