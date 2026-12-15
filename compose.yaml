@@ -40,3 +40,29 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+  miniapp_gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - bot
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Публичны только Mini App и /api/mini/; старый дашборд остаётся на loopback.
+      - 80:80
+      - 443:443
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./dashboard/mini:/usr/share/caddy/mini:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  caddy_data:
+  caddy_config:

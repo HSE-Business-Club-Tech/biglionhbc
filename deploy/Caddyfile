@@ -1,0 +1,28 @@
+biglion.51.250.38.139.sslip.io {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	redir /mini /mini/ 308
+
+	handle /api/mini/* {
+		reverse_proxy bot:8081 {
+			header_up Host {host}
+		}
+	}
+
+	handle_path /mini/* {
+		root * /usr/share/caddy/mini
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+
+	# Не публикуем старый дашборд, /api/tasks, /api/users и другие пути.
+	handle {
+		respond "Not found" 404
+	}
+}
