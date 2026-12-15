@@ -280,9 +280,14 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
 /* Светлая фирменная тема: компонентный слой */
 html{background:var(--bg)}
 body{background:var(--bg)}
-header.top{background:var(--surface);color:var(--text);border-bottom:1px solid var(--border)}
-.mark{background:var(--gold);color:var(--primitive-navy-950)}
-.pill.seed{background:var(--surface-2);color:var(--text)}
+header.top{background:var(--primary);color:var(--action-text);border-bottom:4px solid var(--primitive-blue-800)}
+.club-logo{display:block;flex:none;width:116px;height:auto}
+.brand p,.upd{color:var(--action-text);opacity:.86}
+.pill.seed{background:color-mix(in oklch,var(--action-text) 14%,transparent);color:var(--action-text)}
+nav.tabs a.on{background:var(--primary-hl)}
+.sh h2{color:var(--primary)}
+.kpi{border-top:3px solid var(--primary)}
+.kpi .v{color:var(--primary)}
 .chip.on,.btn.primary,.cal .dc.today .n{background:var(--action);border-color:var(--action);color:var(--action-text)}
 .btn.primary:hover{background:var(--action-hover);border-color:var(--action-hover)}
 .notice{border-color:var(--gold)}
@@ -290,13 +295,14 @@ header.top{background:var(--surface);color:var(--text);border-bottom:1px solid v
 .ms.now .d{box-shadow:0 0 0 4px var(--primary-hl)}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,.tc:focus-visible,.user-row:focus-visible,.chip:focus-visible,.seg button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .field input:focus,.field select:focus,.field textarea:focus,.user-search input:focus,.task-status select:focus{border-color:var(--primary);outline:3px solid var(--focus)}
+@media (max-width:640px){header.top .wrap{flex-wrap:wrap}.club-logo{width:72px}.brand{min-width:0}.brand h1{font-size:20px}.upd{width:100%;text-align:left}}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="wrap">
     <div class="brand">
-      <div class="mark" aria-hidden="true">БК</div>
+      <img class="club-logo" src="/assets/brand/hse-business-club-white.png" alt="HSE Business Club" width="1000" height="650">
       <div><h1>Управленческий дашборд</h1><p>Бизнес-Клуб ВШЭ · <span id="year"></span></p></div>
     </div>
     <div class="upd"><span id="mode" class="pill seed"></span><div id="updated" class="num" style="margin-top:4px"></div></div>
