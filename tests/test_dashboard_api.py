@@ -128,6 +128,56 @@ class TaskBoardTest(unittest.TestCase):
                 self.board.create(data)
         self.assertEqual(len(self.db.ops.list("task")), 1)
 
+    def details(self, **overrides):
+        data = {
+            "version": 1, "title": "Обновлённая задача", "dept": "event", "owner": " Анна ",
+            "due": "2026-12-25", "kind": "project", "status": "done", "note": " Новый контекст ",
+        }
+        data.update(overrides)
+        return data
+
+    def test_update_details_uses_shared_operations_and_audit(self):
+        result = self.board.update(self.task["id"], self.details())
+        task = result["task"]
+        self.assertEqual(task["title"], "Обновлённая задача")
+        self.assertEqual(task["dept"], "event")
+        self.assertEqual(task["owner"], "Анна")
+        self.assertEqual(task["due"], "2026-12-25")
+        self.assertEqual(task["kind"], "project")
+        self.assertEqual(task["status"], "done")
+        self.assertEqual(task["note"], "Новый контекст")
+        self.assertEqual(task["version"], 2)
+        self.assertTrue(task["done_at"])
+        history = self.db.ops.history("task", self.task["id"])
+        self.assertEqual(history[0]["source"], "dashboard:kanban")
+        self.assertEqual(history[0]["changes"]["title"], {
+            "from": "Подготовить планёрку", "to": "Обновлённая задача",
+        })
+
+    def test_update_details_rejects_invalid_fields(self):
+        invalid = [
+            {key: value for key, value in self.details().items() if key != "note"},
+            self.details(unknown="поле"),
+            self.details(title=""),
+            self.details(dept="missing"),
+            self.details(due="25.12.2026"),
+            self.details(kind="recurring"),
+            self.details(status="cancelled"),
+            self.details(version=True),
+        ]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                self.board.update(self.task["id"], data)
+        current = self.db.ops.get("task", self.task["id"])
+        self.assertEqual((current["title"], current["version"]), ("Подготовить планёрку", 1))
+
+    def test_update_details_stale_version_returns_current_task(self):
+        self.db.ops.update("task", self.task["id"], {"title": "Правка из Telegram"}, expected_version=1)
+        with self.assertRaises(ConflictError) as caught:
+            self.board.update(self.task["id"], self.details())
+        self.assertEqual(caught.exception.current["title"], "Правка из Telegram")
+        self.assertEqual(caught.exception.current["version"], 2)
+
     def test_update_status_uses_versions_and_audit(self):
         result = self.board.update_status(self.task["id"], {"version": 1, "status": "doing"})
         self.assertEqual(result["task"]["status"], "doing")
@@ -219,6 +269,21 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(payload["task"]["status"], "doing")
         self.assertEqual(payload["task"]["version"], 2)
         self.assertEqual(self.db.ops.history("task", self.task["id"])[0]["source"], "dashboard:kanban")
+
+    def test_http_update_task_details_and_read_back(self):
+        status, payload = self.request(f"/api/tasks/{self.task['id']}", "PUT", {
+            "version": 1, "title": "Задача после редактирования", "dept": "event", "owner": "Иван",
+            "due": "2026-12-28", "kind": "project", "status": "review", "note": "Проверить материалы",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["task"]["title"], "Задача после редактирования")
+        self.assertEqual(payload["task"]["version"], 2)
+        status, payload = self.request("/api/tasks")
+        self.assertEqual(status, 200)
+        task = next(item for item in payload["tasks"] if item["id"] == self.task["id"])
+        self.assertEqual(task["dept"], "event")
+        self.assertEqual(task["status"], "review")
+        self.assertEqual(task["note"], "Проверить материалы")
 
     def test_http_create_task_and_read_back(self):
         status, payload = self.request("/api/tasks", "POST", {

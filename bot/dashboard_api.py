@@ -160,9 +160,10 @@ class UserDirectory:
 
 
 class TaskBoard:
-    """Живой канбан: чтение задач и смена статуса через общий Operations."""
+    """Живой канбан: чтение и редактирование задач через общий Operations."""
 
     statuses = ("backlog", "todo", "doing", "review", "done")
+    editable_fields = {"title", "dept", "owner", "due", "kind", "status", "note"}
 
     def __init__(self, db: DB):
         self.db = db
@@ -170,25 +171,16 @@ class TaskBoard:
     def payload(self):
         return {"tasks": task_payloads(self.db)}
 
-    def update_status(self, task_id, data, source="dashboard:kanban", actor_id=None):
-        if not isinstance(data, dict) or set(data) - {"version", "status"}:
-            raise ValidationError("Некорректные данные задачи.")
+    @staticmethod
+    def _version(data):
         version = data.get("version")
         if isinstance(version, bool) or not isinstance(version, int) or version < 1:
             raise ValidationError("Укажите актуальную версию задачи.")
-        status = data.get("status")
-        if status not in self.statuses:
-            raise ValidationError("Перетаскивание поддерживает только пять рабочих статусов.")
-        task = self.db.ops.update(
-            "task", task_id, {"status": status}, source=source, actor_id=actor_id,
-            expected_version=version,
-        )
-        return {"task": task}
+        return version
 
-    def create(self, data):
-        fields = {"title", "dept", "owner", "due", "kind", "status", "note"}
-        if not isinstance(data, dict) or set(data) - fields:
-            raise ValidationError("Некорректные данные новой задачи.")
+    def _values(self, data):
+        if not isinstance(data, dict) or set(data) - self.editable_fields:
+            raise ValidationError("Некорректные данные задачи.")
         title = data.get("title")
         if not isinstance(title, str) or not title.strip() or len(title.strip()) > 500:
             raise ValidationError("Название задачи должно содержать от 1 до 500 символов.")
@@ -212,14 +204,52 @@ class TaskBoard:
                 raise ValidationError("Срок задачи должен быть в формате ГГГГ-ММ-ДД.") from exc
         kind = data.get("kind") or "ops"
         if kind not in {"ops", "project"}:
-            raise ValidationError("Новая задача может быть операционной или проектной.")
+            raise ValidationError("Задача может быть операционной или проектной.")
         status = data.get("status") or "todo"
         if status not in self.statuses:
             raise ValidationError("Выберите один из пяти рабочих статусов.")
-        created = self.db.ops.create("task", {
+        return {
             "title": title.strip(), "dept": dept, "owner": owner.strip() if owner else None,
             "due": due or None, "kind": kind, "status": status,
-            "note": note.strip() if note else None, "board": "dept", "confirmed": 1,
+            "note": note.strip() if note else None,
+        }
+
+    def update(self, task_id, data, source="dashboard:kanban", actor_id=None):
+        if isinstance(data, dict) and not set(data) - {"version", "status"}:
+            return self.update_status(task_id, data, source=source, actor_id=actor_id)
+        return self.update_details(task_id, data, source=source, actor_id=actor_id)
+
+    def update_status(self, task_id, data, source="dashboard:kanban", actor_id=None):
+        if not isinstance(data, dict) or set(data) - {"version", "status"}:
+            raise ValidationError("Некорректные данные задачи.")
+        version = self._version(data)
+        status = data.get("status")
+        if status not in self.statuses:
+            raise ValidationError("Перетаскивание поддерживает только пять рабочих статусов.")
+        task = self.db.ops.update(
+            "task", task_id, {"status": status}, source=source, actor_id=actor_id,
+            expected_version=version,
+        )
+        return {"task": task}
+
+    def update_details(self, task_id, data, source="dashboard:kanban", actor_id=None):
+        if not isinstance(data, dict) or set(data) != self.editable_fields | {"version"}:
+            raise ValidationError("Передайте версию и все редактируемые поля задачи.")
+        version = self._version(data)
+        current = self.db.ops.require("task", task_id)
+        if current.get("kind") == "recurring":
+            raise ValidationError("Регулярные циклы редактируются через бота.")
+        values = self._values({key: data[key] for key in self.editable_fields})
+        task = self.db.ops.update(
+            "task", task_id, values, source=source, actor_id=actor_id,
+            expected_version=version,
+        )
+        return {"task": task}
+
+    def create(self, data):
+        values = self._values(data)
+        created = self.db.ops.create("task", {
+            **values, "board": "dept", "confirmed": 1,
         }, source="dashboard:kanban")
         task = next(item for item in task_payloads(self.db) if item["id"] == created["id"])
         return {"task": task}
@@ -517,7 +547,7 @@ class DashboardAPIServer:
         return self.board.payload()
 
     def update_task(self, task_id, data):
-        return self.board.update_status(task_id, data)
+        return self.board.update(task_id, data)
 
     def create_task(self, data):
         return self.board.create(data)
