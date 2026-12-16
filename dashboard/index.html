@@ -308,6 +308,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .field input:focus,.field select:focus,.field textarea:focus,.user-search input:focus,.task-status select:focus{border-color:var(--primary);outline:3px solid var(--focus)}
 @media (max-width:640px){header.top .wrap{flex-wrap:wrap}.club-logo{width:72px}.brand{min-width:0}.brand h1{font-size:20px}.upd{width:100%;text-align:left}}
 </style>
+<link rel="stylesheet" href="/airport.css">
 </head>
 <body>
 <header class="top">
@@ -326,6 +327,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     <a href="#heads" data-v="heads">Руководство</a>
     <a href="#events" data-v="events">Мероприятия</a>
     <a href="#depts" data-v="depts">Департаменты</a>
+    <a href="#tower" data-v="tower"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 21h8M9 21l1-9h4l1 9M7 12h10M8 12V7h8v5M6 7h12l-2-4H8zM10 5h4M12 1v2"/></svg>Диспетчерская</a>
     <a href="#users" data-v="users">Пользователи</a>
     <a href="#rhythm" data-v="rhythm">Ритм и отчёты</a>
   </div>
@@ -429,6 +431,46 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
       <div class="dgrid" id="dgrid"></div>
     </section>
     <section id="deptPage" hidden></section>
+  </div>
+
+  <!-- ДИСПЕТЧЕРСКАЯ -->
+  <div class="view" id="v-tower">
+    <section>
+      <div class="tower-hero">
+        <div><h2>Диспетчерская</h2><p>Вся операционная работа Клуба — на одной карте. Наведите на самолёт, чтобы увидеть лидов и нагрузку; откройте терминал, чтобы перейти к задачам направления.</p></div>
+        <div class="tower-hero-actions"><a class="btn secondary" href="#depts">Все направления</a><a class="btn primary" href="#deadlines">Все дедлайны</a></div>
+      </div>
+      <div class="tower-summary" id="towerSummary"></div>
+      <div class="card airport-shell">
+        <div class="airport-toolbar"><div><strong>Карта направлений</strong><br><span>10 терминалов · общая база задач</span></div><div class="airport-legend"><span><i></i>самолёт — направление</span><span>вышка — контроль сроков</span></div></div>
+        <div class="airport-viewport" tabindex="0" role="region" aria-label="Карта аэропорта. На узком экране прокручивается горизонтально.">
+          <div class="airport-scene">
+            <div class="airport-apron" aria-hidden="true"></div>
+            <div class="airport-gates" id="airportGates"></div>
+            <div class="service-vehicle" aria-hidden="true"><svg viewBox="0 0 34 20"><path fill="currentColor" d="M2 7h19v8H2z"/><path fill="currentColor" d="M20 3h8l4 6v6h-12z"/><path fill="#102b4c" d="M23 5h4l3 4h-7z"/><rect x="5" y="4" width="11" height="4" rx="1" fill="#f5f8fc"/><circle cx="8" cy="16" r="3" fill="#102b4c"/><circle cx="26" cy="16" r="3" fill="#102b4c"/></svg></div>
+            <div class="service-vehicle two" aria-hidden="true"><svg viewBox="0 0 34 20"><path fill="currentColor" d="M2 7h19v8H2z"/><path fill="currentColor" d="M20 3h8l4 6v6h-12z"/><path fill="#102b4c" d="M23 5h4l3 4h-7z"/><rect x="5" y="4" width="11" height="4" rx="1" fill="#f5f8fc"/><circle cx="8" cy="16" r="3" fill="#102b4c"/><circle cx="26" cy="16" r="3" fill="#102b4c"/></svg></div>
+            <div class="service-vehicle three" aria-hidden="true"><svg viewBox="0 0 34 20"><path fill="currentColor" d="M2 7h19v8H2z"/><path fill="currentColor" d="M20 3h8l4 6v6h-12z"/><path fill="#102b4c" d="M23 5h4l3 4h-7z"/><rect x="5" y="4" width="11" height="4" rx="1" fill="#f5f8fc"/><circle cx="8" cy="16" r="3" fill="#102b4c"/><circle cx="26" cy="16" r="3" fill="#102b4c"/></svg></div>
+            <a class="control-tower" href="#deadlines" id="controlTower" aria-label="Диспетчерская вышка: открыть все дедлайны">
+              <div id="towerPreview"></div>
+              <svg class="tower-svg" viewBox="0 0 126 118" aria-hidden="true"><path fill="#153c6b" d="M47 45h32l12 68H35z"/><path fill="#1f5b96" d="M52 48h22l7 54H45z"/><path fill="#82d7f5" d="M55 53h16l2 13H53zM50 74h26l2 12H48z" opacity=".72"/><path fill="#0e2c50" d="M26 28h74l-9 24H35z"/><path fill="#2f75ae" d="M31 31h64l-6 15H37z"/><path fill="#a5e4f7" d="M38 33h13l-2 11H36zm17 0h15v11H53zm19 0h13l2 11H76z"/><path fill="#d9e8f5" d="M24 25h78v6H24z"/><path fill="#204e7c" d="M43 10h40l11 15H32z"/><path fill="#7dd3fc" d="M61 2h4v9h-4z"/><circle cx="63" cy="3" r="3" fill="#fcd34d"/><path fill="#102b4c" d="M29 101h68v7H29z"/><path fill="#7dd3fc" d="M35 108h56v4H35z"/></svg>
+              <span class="tower-label">Диспетчерская вышка</span>
+            </a>
+            <div class="airport-runway" aria-hidden="true"><span class="runway-label">HBC · 27</span></div>
+          </div>
+        </div>
+        <div class="airport-footnote"><span id="airportFleetNote"></span><span>Службы на перроне декоративно перевозят задачи между вышкой и направлениями.</span></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ОБЩИЕ ДЕДЛАЙНЫ -->
+  <div class="view" id="v-deadlines">
+    <section>
+      <div class="tower-hero"><div><h2>Все дедлайны</h2><p>Единый реестр сроков по направлениям и руководству. Просроченные задачи показаны первыми, затем — ближайшие даты.</p></div><div class="tower-hero-actions"><a class="btn secondary" href="#tower">← На карту аэропорта</a></div></div>
+      <div class="deadline-summary" id="deadlineSummary"></div>
+      <div class="card deadline-filter"><label class="field"><span>Направление</span><select id="deadlineDept"></select></label><p id="deadlineCount" class="num"></p></div>
+      <div class="deadline-list" id="deadlineList"></div>
+    </section>
   </div>
 
   <!-- ПОЛЬЗОВАТЕЛИ -->
@@ -1074,5 +1116,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   route();
 })();
 </script>
+<script src="/airport.js"></script>
 </body>
 </html>
