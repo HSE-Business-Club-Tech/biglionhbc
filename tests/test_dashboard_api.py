@@ -84,6 +84,59 @@ class DirectoryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.one("SELECT state FROM suggestions")["state"], "done")
         self.assertEqual(self.db.ops.get("meeting", other["uid"])["version"], 1)
 
+    def test_schema_and_manual_member_creation(self):
+        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 8)
+        result = self.directory.create_user({
+            "name": "  Новый участник  ", "username": "@New_Member", "dept": "event",
+            "position": "Координатор", "email": "NEW@EXAMPLE.RU", "phone": "+7 (900) 123-45-67",
+            "education_program": "Менеджмент", "birth_date": "2004-02-29", "status": "hold",
+        })
+        user = result["user"]
+        self.assertEqual(user["user_id"], -1)
+        self.assertEqual(user["name"], "Новый участник")
+        self.assertEqual(user["username"], "new_member")
+        self.assertEqual(user["role"], "member")
+        self.assertEqual(user["status"], "hold")
+        self.assertIsNone(user["archived_at"])
+        second = self.directory.create_user({"name": "Второй", "dept": "event"})["user"]
+        self.assertEqual(second["user_id"], -2)
+        self.assertEqual(second["status"], "tasks")
+        self.assertEqual(self.db.ops.history("person", -1)[0]["source"], "dashboard:team")
+
+    async def test_team_fields_archive_and_restore(self):
+        result = await self.directory.update_user(42, {
+            "version": 1, "position": "Координатор", "phone": "+7 900 123-45-67",
+            "education_program": "Бизнес-информатика", "birth_date": "2003-12-16", "status": "hold",
+        })
+        self.assertEqual(result["user"]["position"], "Координатор")
+        self.assertEqual(result["user"]["birth_date"], "2003-12-16")
+        self.assertEqual(result["user"]["status"], "hold")
+        archived = await self.directory.update_user(42, {"version": 2, "archived": True})
+        self.assertTrue(archived["user"]["archived_at"])
+        self.assertEqual(archived["user"]["version"], 3)
+        restored = await self.directory.update_user(42, {"version": 3, "archived": False})
+        self.assertIsNone(restored["user"]["archived_at"])
+        history = self.db.ops.history("person", 42)
+        self.assertEqual(history[0]["source"], "dashboard:team")
+
+    async def test_invalid_team_fields_and_duplicate_username_are_rejected(self):
+        invalid = [
+            {"version": 1, "birth_date": "2023-02-29"},
+            {"version": 1, "birth_date": "16.12.2003"},
+            {"version": 1, "status": "away"},
+            {"version": 1, "phone": "abc"},
+            {"version": 1, "username": "anna"},
+            {"version": 1, "archived": "yes"},
+        ]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                await self.directory.update_user(42, data)
+        self.assertEqual(self.db.ops.get("person", 42)["version"], 1)
+        with self.assertRaises(ValidationError):
+            self.directory.create_user({"name": "Без направления"})
+        with self.assertRaises(ValidationError):
+            self.directory.create_user({"name": "Дубль", "dept": "event", "username": "ivan"})
+
 
 class TaskBoardTest(unittest.TestCase):
     def setUp(self):
@@ -251,6 +304,38 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["user"]["email"], "ivan@example.ru")
         self.assertEqual(self.db.ops.get("person", 42)["version"], 2)
+
+    def test_http_create_edit_archive_and_restore_manual_member(self):
+        status, payload = self.request("/api/users", "POST", {
+            "name": "Ручной участник", "username": "@manual_member", "dept": "event",
+            "position": "Координатор", "birth_date": "2004-01-01",
+        })
+        self.assertEqual(status, 201)
+        user_id = payload["user"]["user_id"]
+        self.assertLess(user_id, 0)
+        status, payload = self.request(f"/api/users/{user_id}", "PUT", {
+            "version": 1, "phone": "+7 900 000-00-00", "status": "hold",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["user"]["status"], "hold")
+        status, payload = self.request(f"/api/users/{user_id}", "PUT", {"version": 2, "archived": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["user"]["archived_at"])
+        status, payload = self.request(f"/api/users/{user_id}", "PUT", {"version": 3, "archived": False})
+        self.assertEqual(status, 200)
+        self.assertIsNone(payload["user"]["archived_at"])
+        status, payload = self.request("/api/users")
+        stored = next(user for user in payload["users"] if user["user_id"] == user_id)
+        self.assertEqual(stored["position"], "Координатор")
+        self.assertEqual(stored["phone"], "+7 900 000-00-00")
+
+    def test_http_create_user_rejects_cross_origin_write(self):
+        status, payload = self.request(
+            "/api/users", "POST", {"name": "Чужой участник", "dept": "event"},
+            {"Origin": "https://attacker.example"},
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(len(self.db.ops.list("person")), 1)
 
     def test_http_rejects_cross_origin_write(self):
         status, payload = self.request(

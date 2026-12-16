@@ -24,7 +24,7 @@
   const photoOf = item => item.lead_photo || item.leadPhoto || item.photo || '';
   const memberCount = item => {
     const value = item.member_count ?? item.members_count ?? (Array.isArray(item.members) ? item.members.length : item.members);
-    return Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null;
+    return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
   };
   const initials = name => String(name || '—').trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase() || '—';
 
@@ -145,7 +145,7 @@
       const own = tasks.filter(task => task.dept === item.id);
       const ownProjects = own.filter(task => task.kind === 'project');
       const members = memberCount(item);
-      const scale = counts.length === D.departments.length && members && maxMembers ? (0.88 + 0.28 * members / maxMembers).toFixed(3) : '1';
+      const scale = counts.length === D.departments.length && members !== null && maxMembers ? (0.88 + 0.28 * members / maxMembers).toFixed(3) : '1';
       const color = colors[item.id] || fallbackColors[index % fallbackColors.length];
       const photo = photoOf(item);
       const safeId = esc(item.id);
@@ -153,7 +153,7 @@
         <span class="gate-stand" aria-hidden="true"></span>
         <a class="terminal" href="#dept/${safeId}" aria-label="Открыть направление ${esc(item.name)}">${esc(item.name)}</a>
         <a class="airport-plane" href="#dept/${safeId}" data-plane="${safeId}" aria-label="${esc(item.name)}: ${own.length} активных задач, ${ownProjects.length} проектов. Открыть направление">${planeSvg()}<span class="plane-name">${esc(item.name)}</span></a>
-        <div class="airport-tooltip" aria-hidden="true"><div class="lead-line"><span class="lead-avatar">${photo ? `<img src="${esc(photo)}" alt="">` : esc(initials(item.lead))}</span><span><small>Лид направления</small><strong>${esc(item.lead || 'Не указан')}</strong></span></div><div class="tooltip-direction">${esc(item.name)}</div><div class="tooltip-stats"><span><b class="num">${own.length}</b><br>активных задач</span><span><b class="num">${ownProjects.length}</b><br>проектов</span>${members ? `<span><b class="num">${members}</b><br>участников</span>` : ''}</div></div>
+        <div class="airport-tooltip" aria-hidden="true"><div class="lead-line"><span class="lead-avatar">${photo ? `<img src="${esc(photo)}" alt="">` : esc(initials(item.lead))}</span><span><small>Лид направления</small><strong>${esc(item.lead || 'Не указан')}</strong></span></div><div class="tooltip-direction">${esc(item.name)}</div><div class="tooltip-stats"><span><b class="num">${own.length}</b><br>активных задач</span><span><b class="num">${ownProjects.length}</b><br>проектов</span>${members !== null ? `<span><b class="num">${members}</b><br>участников</span>` : ''}</div></div>
       </div>`;
     }).join('');
     $('towerPreview').innerHTML = towerPreview();

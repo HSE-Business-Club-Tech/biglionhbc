@@ -287,6 +287,8 @@ COLUMN_MIGRATIONS = {
     "people": {
         "email": "TEXT", "roles": "TEXT DEFAULT '[]'", "departments": "TEXT DEFAULT '[]'",
         "contacts": "TEXT", "notes": "TEXT", "created_at": "TEXT", "updated_at": "TEXT",
+        "position": "TEXT", "phone": "TEXT", "education_program": "TEXT", "birth_date": "TEXT",
+        "status": "TEXT NOT NULL DEFAULT 'tasks'", "archived_at": "TEXT",
         "version": "INTEGER NOT NULL DEFAULT 1",
     },
     "tasks": {
@@ -349,7 +351,7 @@ class DB:
         self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
         self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
         self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
-        self.c.execute("PRAGMA user_version=7")
+        self.c.execute("PRAGMA user_version=8")
         self.c.commit()
 
     @contextmanager

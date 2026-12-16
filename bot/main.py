@@ -138,12 +138,14 @@ def person_by_handle(handle):
     if not handle:
         return None
     h = handle.lstrip("@").lower()
-    return db.one("SELECT * FROM people WHERE lower(username)=? OR lower(name)=?", h, h)
+    return db.one(
+        "SELECT * FROM people WHERE (lower(username)=? OR lower(name)=?) AND archived_at IS NULL", h, h,
+    )
 
 
 def people_str():
     return "; ".join(f'@{p["username"] or "-"} → {p["name"]}, {DEPTS.get(p["dept"], "—")}, {p["role"] or "member"}'
-                     for p in db.q("SELECT * FROM people")) or "—"
+                     for p in db.q("SELECT * FROM people WHERE archived_at IS NULL")) or "—"
 
 
 def depts_str():
@@ -186,6 +188,43 @@ async def notify_heads(bot, text):
 
 
 # ---------- сбор сообщений и артефактов ----------
+def remember_person(user, dept=None):
+    """Связывает ручную карточку с Telegram ID по username, не создавая дубль."""
+    old = db.ops.get("person", user.id)
+    if not old and user.username:
+        with db.transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM people WHERE user_id<0 AND lower(username)=? AND archived_at IS NULL",
+                (user.username.lower(),),
+            ).fetchone()
+            if row:
+                before = db.ops._decode(db.ops.spec("person"), dict(row))
+                conn.execute(
+                    """UPDATE people SET user_id=?,username=?,name=?,updated_at=?,version=version+1
+                       WHERE user_id=?""",
+                    (user.id, user.username, user.full_name, now_iso(), before["user_id"]),
+                )
+                after = db.ops._decode(db.ops.spec("person"), dict(conn.execute(
+                    "SELECT * FROM people WHERE user_id=?", (user.id,),
+                ).fetchone()))
+                db.ops._audit(
+                    conn, "person", user.id, "update", user.id, "telegram:link",
+                    before, after, after["version"],
+                )
+                return after
+    if not old:
+        return db.ops.create("person", {
+            "user_id": user.id, "username": user.username, "name": user.full_name,
+            "dept": dept, "role": "member",
+        }, actor_id=user.id, source="telegram")
+    if old["username"] != user.username or old["name"] != user.full_name:
+        return db.ops.update(
+            "person", user.id, {"username": user.username, "name": user.full_name},
+            actor_id=user.id, source="telegram",
+        )
+    return old
+
+
 async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     m = update.effective_message
     if not m or m.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
@@ -194,14 +233,7 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     u = m.from_user
     if u and not u.is_bot:
-        old = db.ops.get("person", u.id)
-        if not old:
-            db.ops.create("person", {
-                "user_id": u.id, "username": u.username, "name": u.full_name,
-                "dept": chat_info(m.chat_id).get("dept"), "role": "member",
-            }, actor_id=u.id, source="telegram")
-        elif old["username"] != u.username or old["name"] != u.full_name:
-            db.ops.update("person", u.id, {"username": u.username, "name": u.full_name}, actor_id=u.id, source="telegram")
+        remember_person(u, chat_info(m.chat_id).get("dept"))
     if not db.ops.get("chat", m.chat_id):
         db.ops.create("chat", {
             "chat_id": m.chat_id, "title": m.chat.title, "kind": "unknown",
@@ -2696,7 +2728,7 @@ async def monthly_reports(ctx: ContextTypes.DEFAULT_TYPE, month=None):
     await ctx.bot.send_message(heads, f"Черновики отчётов по направлениям за {month}. Проверьте и опубликуйте на дашборде: /approve {month}")
     for dept, name in DEPTS.items():
         facts = dept_facts(db, dept, month)
-        lead = db.one("SELECT * FROM people WHERE role='lead' AND dept=?", dept)
+        lead = db.one("SELECT * FROM people WHERE role='lead' AND dept=? AND archived_at IS NULL", dept)
         lead_name = (lead["name"] if lead else None) or "не указан"
         krs = [kr["id"] + " " + kr["title"] for o in SEED["objectives"] for kr in o["krs"] if kr["dept"] == dept]
         text = await llm.report(month=month, dept=name, lead=lead_name, facts=json.dumps(facts, ensure_ascii=False), krs="; ".join(krs) or "—")

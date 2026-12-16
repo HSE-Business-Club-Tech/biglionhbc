@@ -68,8 +68,13 @@ ENTITIES: dict[str, EntitySpec] = {
     ),
     "person": EntitySpec(
         table="people", id_field="user_id", auto_id=False,
-        fields=("username", "name", "dept", "role", "email", "roles", "departments", "contacts", "notes"),
-        json_fields=("roles", "departments"), defaults={"roles": [], "departments": []}, order_by="name",
+        fields=(
+            "username", "name", "dept", "role", "email", "roles", "departments", "contacts", "notes",
+            "position", "phone", "education_program", "birth_date", "status", "archived_at",
+        ),
+        json_fields=("roles", "departments"),
+        defaults={"roles": [], "departments": [], "status": "tasks"},
+        choices={"status": ("tasks", "hold")}, order_by="name",
     ),
     "chat": EntitySpec(
         table="chats", id_field="chat_id", auto_id=False,

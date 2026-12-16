@@ -57,6 +57,12 @@ class MiniAppAuthTest(unittest.TestCase):
             self.auth.authenticate(signed_init_data(user_id=404))
         self.assertEqual(caught.exception.status, 403)
 
+    def test_archived_member_is_forbidden(self):
+        self.db.ops.update("person", 42, {"archived_at": "2026-12-16T12:00:00+03:00"})
+        with self.assertRaises(MiniAppAuthError) as caught:
+            self.auth.authenticate(signed_init_data())
+        self.assertEqual(caught.exception.status, 403)
+
 
 class MiniAppHttpTest(unittest.TestCase):
     def setUp(self):

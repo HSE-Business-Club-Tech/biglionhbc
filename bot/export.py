@@ -23,10 +23,15 @@ def task_payloads(db: DB, chats: dict | None = None) -> list[dict]:
 
 def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live") -> dict:
     depts = json.loads(json.dumps(seed["departments"]))
+    active_people = [p for p in db.ops.list("person", limit=5000) if not p.get("archived_at")]
     leads = {p["dept"]: p["name"] or ("@" + p["username"] if p["username"] else None)
-             for p in db.q("SELECT * FROM people WHERE role='lead'")}
+             for p in active_people if p.get("role") == "lead"}
     for d in depts:
         d["lead"] = leads.get(d["id"], d.get("lead"))
+        d["member_count"] = sum(
+            1 for person in active_people
+            if person.get("dept") == d["id"] or d["id"] in (person.get("departments") or [])
+        )
 
     chats = {c["chat_id"]: c["title"] for c in db.q("SELECT * FROM chats")}
     tasks = task_payloads(db, chats)

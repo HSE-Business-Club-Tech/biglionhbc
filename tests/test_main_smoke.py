@@ -591,6 +591,17 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(key, payload)
         self.assertIn(item["id"], [metric["id"] for metric in payload["metrics"]])
 
+    def test_remember_person_links_manual_card_without_duplicate(self):
+        manual = self.main.db.ops.create("person", {
+            "user_id": -987654, "username": "user987654", "name": "Черновая карточка",
+            "dept": "event", "position": "Координатор",
+        })
+        linked = self.main.remember_person(FakeUser(987654))
+        self.assertEqual(linked["user_id"], 987654)
+        self.assertEqual(linked["position"], "Координатор")
+        self.assertIsNone(self.main.db.ops.get("person", manual["user_id"]))
+        self.assertEqual(self.main.db.ops.history("person", 987654)[0]["source"], "telegram:link")
+
     async def test_activity_collection_and_zk_report_do_not_create_sanctions(self):
         self.main.db.ops.create("chat", {
             "chat_id": -100777, "title": "Тестовый чат ЗК", "kind": "focus", "dept": "zk",

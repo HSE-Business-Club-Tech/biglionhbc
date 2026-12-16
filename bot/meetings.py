@@ -94,7 +94,10 @@ class MeetingService:
     def _people(self, handles):
         known, missing = [], []
         for handle in dict.fromkeys(handles):
-            person = self.db.one("SELECT * FROM people WHERE lower(username)=?", handle.lstrip("@").lower())
+            person = self.db.one(
+                "SELECT * FROM people WHERE lower(username)=? AND archived_at IS NULL",
+                handle.lstrip("@").lower(),
+            )
             if person and person.get("email"):
                 known.append({
                     "handle": handle, "user_id": person["user_id"], "name": person.get("name"),

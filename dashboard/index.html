@@ -307,6 +307,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 @media (max-width:640px){header.top .wrap{flex-wrap:wrap}.club-logo{width:72px}.brand{min-width:0}.brand h1{font-size:20px}.upd{width:100%;text-align:left}}
 </style>
 <link rel="stylesheet" href="/airport.css">
+<link rel="stylesheet" href="/team.css">
 </head>
 <body>
 <header class="top">
@@ -325,6 +326,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     <a href="#heads" data-v="heads">Руководство</a>
     <a href="#events" data-v="events">Мероприятия</a>
     <a href="#depts" data-v="depts">Департаменты</a>
+    <a href="#team" data-v="team">Команда</a>
     <a href="#users" data-v="users">Пользователи</a>
     <a href="#rhythm" data-v="rhythm">Ритм и отчёты</a>
     <a href="#tower" data-v="tower"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 21h8M9 21l1-9h4l1 9M7 12h10M8 12V7h8v5M6 7h12l-2-4H8zM10 5h4M12 1v2"/></svg>Диспетчерская</a>
@@ -470,6 +472,60 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     </section>
   </div>
 
+  <!-- КОМАНДА -->
+  <div class="view" id="v-team">
+    <section>
+      <div class="team-hero">
+        <div><span class="team-kicker">Люди и роли</span><h2>Команда</h2><p>Актуальный состав каждого направления, контакты и статусы участников. Нажмите на человека, чтобы открыть и изменить его карточку.</p></div>
+        <button class="btn primary" type="button" id="teamAdd">+ Добавить участника</button>
+      </div>
+      <div class="card team-toolbar">
+        <label class="team-search"><span hidden>Поиск по команде</span><input id="teamSearch" type="search" placeholder="Имя, позиция, @username или направление" autocomplete="off"></label>
+        <button class="btn secondary" type="button" id="teamRefresh">Обновить</button>
+        <span class="team-summary" id="teamSummary">Загрузка…</span>
+      </div>
+      <div class="form-feedback" id="teamFeedback" role="status" aria-live="polite"></div>
+      <div class="team-grid" id="teamDepartments"><div class="card empty">Загружаем состав команд…</div></div>
+    </section>
+
+    <section class="team-archive-section">
+      <div class="sh"><h2>Ушедшие участники</h2><span class="hint" id="teamArchiveCount"></span></div>
+      <div class="card" id="teamArchiveList"><div class="empty">Архив появится после загрузки команды.</div></div>
+    </section>
+
+    <section class="team-birthdays">
+      <div class="sh"><h2>Дни рождения</h2><span class="hint">Сегодня и следующие 3 календарных дня</span></div>
+      <div class="birthday-grid">
+        <article class="card birthday-card"><h3>День рождения сегодня</h3><div id="teamBirthdayToday"><div class="empty">Загрузка…</div></div></article>
+        <article class="card birthday-card"><h3>День рождения скоро</h3><div id="teamBirthdaySoon"><div class="empty">Загрузка…</div></div></article>
+      </div>
+    </section>
+
+    <dialog class="team-dialog" id="teamDialog" aria-labelledby="teamDialogTitle">
+      <form id="teamForm" autocomplete="off">
+        <div class="team-dialog-head"><h3 id="teamDialogTitle">Карточка участника</h3><button class="btn secondary icon" type="button" id="teamClose" aria-label="Закрыть карточку">×</button></div>
+        <div class="team-dialog-body">
+          <input type="hidden" id="teamVersion">
+          <p class="team-form-note">Имя и основное направление обязательны. Username можно указать с @ или без — бот свяжет карточку с Telegram при первом сообщении человека.</p>
+          <div class="form-grid">
+            <label class="field"><span>Имя и фамилия *</span><input id="teamName" maxlength="200" required placeholder="Например, Анна Ли"></label>
+            <label class="field"><span>Ник в Telegram</span><input id="teamUsername" maxlength="33" placeholder="@username" autocapitalize="none" spellcheck="false"></label>
+            <label class="field"><span>Основное направление *</span><select id="teamDept" required></select></label>
+            <label class="field"><span>Позиция</span><input id="teamPosition" maxlength="200" placeholder="Координатор, лид, участник"></label>
+            <label class="field"><span>Почта</span><input id="teamEmail" type="email" maxlength="254" placeholder="name@example.ru"></label>
+            <label class="field"><span>Телефон</span><input id="teamPhone" type="tel" maxlength="40" placeholder="+7 900 123-45-67"></label>
+            <label class="field full"><span>Образовательная программа</span><input id="teamEducation" maxlength="300" placeholder="Факультет и программа"></label>
+            <label class="field"><span>Дата рождения</span><input id="teamBirthDate" type="date"></label>
+            <label class="field"><span>Статус</span><select id="teamStatus"><option value="tasks">бомбит задачи</option><option value="hold">на холде</option></select></label>
+            <fieldset class="field full fieldset"><legend>Дополнительные направления</legend><div class="direction-checks" id="teamDepartmentsChecks"></div></fieldset>
+          </div>
+          <div class="form-feedback" id="teamFormFeedback" role="alert" aria-live="assertive"></div>
+          <div class="form-actions"><button class="btn primary" type="submit" id="teamSave">Сохранить</button><button class="btn secondary" type="button" id="teamCancel">Отмена</button><button class="btn secondary danger" type="button" id="teamArchive" hidden>Перевести в архив</button></div>
+        </div>
+      </form>
+    </dialog>
+  </div>
+
   <!-- ПОЛЬЗОВАТЕЛИ -->
   <div class="view" id="v-users">
     <section>
@@ -540,6 +596,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
 <script src="data.js"></script>
 <script src="users.js"></script>
+<script src="team.js"></script>
 <script>
 (function(){
   const D = window.CLUB_DATA;
@@ -1117,7 +1174,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     if (!$('v-'+v)) { v = 'overview'; h = 'overview'; }
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-'+v));
     document.querySelectorAll('#tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
-    $('notice').hidden = v === 'users';
+    $('notice').hidden = v === 'users' || v === 'team';
     const isDept = h.startsWith('dept/');
     $('deptList').hidden = isDept; $('deptPage').hidden = !isDept;
     if (isDept) renderDept(h.slice(5));

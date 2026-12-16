@@ -63,7 +63,7 @@ class MiniAppAuth:
         if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id < 1:
             raise MiniAppAuthError()
         person = self.db.one(
-            "SELECT user_id,username,name FROM people WHERE user_id=?", user_id,
+            "SELECT user_id,username,name FROM people WHERE user_id=? AND archived_at IS NULL", user_id,
         )
         if not person:
             raise MiniAppAuthError(

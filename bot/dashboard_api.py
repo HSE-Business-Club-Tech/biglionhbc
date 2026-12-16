@@ -38,8 +38,14 @@ TEXT_FIELDS = {
     "role": 80,
     "contacts": 2000,
     "notes": 5000,
+    "position": 200,
+    "phone": 40,
+    "education_program": 300,
+    "birth_date": 10,
 }
 LIST_FIELDS = {"departments", "roles"}
+TEAM_FIELDS = {"position", "phone", "education_program", "birth_date", "status", "archived"}
+CREATE_FIELDS = set(TEXT_FIELDS) | LIST_FIELDS | {"username", "status"}
 
 
 def _text(value, field):
@@ -67,6 +73,19 @@ def _string_list(value, field):
     return result
 
 
+def _username(value):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValidationError("Telegram username должен быть строкой.")
+    result = value.strip().lstrip("@").lower()
+    if not result:
+        return None
+    if not re.fullmatch(r"[a-z0-9_]{1,32}", result):
+        raise ValidationError("Username может содержать латинские буквы, цифры и подчёркивание.")
+    return result
+
+
 class UserDirectory:
     def __init__(self, db: DB, meeting_service: MeetingService):
         self.db = db
@@ -78,6 +97,7 @@ class UserDirectory:
         if needle:
             users = [user for user in users if needle in " ".join(str(user.get(key) or "") for key in (
                 "name", "username", "email", "dept", "role", "contacts", "notes",
+                "position", "phone", "education_program",
             )).casefold()]
         directions = [item for item in self.db.ops.list("direction", limit=500) if item.get("state") == "active"]
         return {"users": users, "directions": directions}
@@ -92,13 +112,16 @@ class UserDirectory:
             if not direction or direction.get("state") != "active":
                 raise ValidationError(f"Неизвестное или архивное направление: {code}")
 
-    async def update_user(self, user_id, data):
-        if not isinstance(data, dict) or isinstance(data.get("version"), bool):
-            raise ValidationError("Некорректные данные карточки.")
-        version = data.get("version")
-        if not isinstance(version, int) or version < 1:
-            raise ValidationError("Укажите актуальную версию карточки.")
-        current = self.db.ops.require("person", user_id)
+    def _validate_username(self, username, user_id=None):
+        if not username:
+            return
+        duplicates = self.db.q(
+            "SELECT user_id FROM people WHERE lower(username)=? AND archived_at IS NULL", username,
+        )
+        if any(item["user_id"] != user_id for item in duplicates):
+            raise ValidationError("Этот Telegram username уже указан у другого активного участника.")
+
+    def _values(self, data):
         changes = {}
         for field in TEXT_FIELDS:
             if field in data:
@@ -106,20 +129,71 @@ class UserDirectory:
         for field in LIST_FIELDS:
             if field in data:
                 changes[field] = _string_list(data[field], field)
-        if "email" in changes and changes["email"]:
+        if "username" in data:
+            changes["username"] = _username(data["username"])
+        if changes.get("email"):
             changes["email"] = changes["email"].lower()
             if not EMAIL_RE.fullmatch(changes["email"]):
                 raise ValidationError("Введите корректный email или оставьте поле пустым.")
+        if changes.get("phone") and not re.fullmatch(r"[0-9+()\-\s]{3,40}", changes["phone"]):
+            raise ValidationError("Телефон может содержать цифры, пробелы и символы + ( ) -.")
+        if changes.get("birth_date"):
+            try:
+                changes["birth_date"] = datetime.strptime(changes["birth_date"], "%Y-%m-%d").date().isoformat()
+            except ValueError as exc:
+                raise ValidationError("Дата рождения должна быть реальной датой в формате ГГГГ-ММ-ДД.") from exc
+        if "status" in data and data["status"] not in ("tasks", "hold"):
+            raise ValidationError("Выберите статус «бомбит задачи» или «на холде».")
+        if "status" in data:
+            changes["status"] = data["status"]
         self._validate_directions(changes)
+        return changes
+
+    def create_user(self, data):
+        if not isinstance(data, dict) or set(data) - CREATE_FIELDS:
+            raise ValidationError("Некорректные данные нового участника.")
+        values = self._values(data)
+        if not values.get("name"):
+            raise ValidationError("Укажите имя участника.")
+        if not values.get("dept"):
+            raise ValidationError("Выберите основное направление участника.")
+        self._validate_username(values.get("username"))
+        values["role"] = values.get("role") or "member"
+        values["status"] = values.get("status") or "tasks"
+        with self.db.lock:
+            row = self.db.one("SELECT COALESCE(MIN(user_id),0) AS value FROM people WHERE user_id<0")
+            user_id = min(-1, row["value"] - 1)
+            created = self.db.ops.create(
+                "person", {"user_id": user_id, **values}, source="dashboard:team",
+            )
+        return {"user": created, "invitations": []}
+
+    async def update_user(self, user_id, data):
+        if not isinstance(data, dict) or isinstance(data.get("version"), bool):
+            raise ValidationError("Некорректные данные карточки.")
+        version = data.get("version")
+        if not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию карточки.")
+        current = self.db.ops.require("person", user_id)
+        changes = self._values(data)
+        if "username" in changes:
+            self._validate_username(changes["username"], user_id=user_id)
+        if "archived" in data:
+            if not isinstance(data["archived"], bool):
+                raise ValidationError("Поле archived должно быть логическим значением.")
+            changes["archived_at"] = (
+                datetime.now().astimezone().isoformat(timespec="seconds") if data["archived"] else None
+            )
+        source = "dashboard:team" if set(data) & TEAM_FIELDS else "dashboard:users"
         updated = self.db.ops.update(
-            "person", user_id, changes, source="dashboard:users", expected_version=version,
+            "person", user_id, changes, source=source, expected_version=version,
         )
         retries = await self._retry_missing_invitations(current, updated)
         return {"user": updated, "invitations": retries}
 
     async def _retry_missing_invitations(self, previous, updated):
         username = (updated.get("username") or "").casefold()
-        if not username or not updated.get("email"):
+        if updated.get("archived_at") or not username or not updated.get("email"):
             return []
         results = []
         for meeting in self.db.ops.list("meeting", limit=5000):
@@ -338,7 +412,8 @@ class MiniMeetings:
                 "user_id": person["user_id"], "username": person["username"],
                 "name": person.get("name") or person["username"], "email": person.get("email"),
             }
-            for person in self.db.ops.list("person", limit=5000) if person.get("username")
+            for person in self.db.ops.list("person", limit=5000)
+            if person.get("username") and not person.get("archived_at")
         ]
         chats = [
             {"chat_id": chat["chat_id"], "title": chat.get("title") or str(chat["chat_id"]), "kind": chat.get("kind")}
@@ -472,6 +547,8 @@ class DashboardAPIServer:
                     path = urlparse(self.path).path
                     if path == "/api/tasks":
                         result = api.create_task(self._body())
+                    elif path == "/api/users":
+                        result = api.create_user(self._body())
                     elif path == "/api/mini/tasks":
                         principal = self._mini_principal()
                         result = api.create_mini_task(self._body(), principal["user_id"])
@@ -502,7 +579,7 @@ class DashboardAPIServer:
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
-                    user_match = re.fullmatch(r"/api/users/(\d+)", path)
+                    user_match = re.fullmatch(r"/api/users/(-?\d+)", path)
                     if mini_task_match:
                         principal = self._mini_principal()
                         result = api.update_mini_task(
@@ -550,6 +627,9 @@ class DashboardAPIServer:
 
     def update(self, user_id, data):
         return asyncio.run(self.directory.update_user(user_id, data))
+
+    def create_user(self, data):
+        return self.directory.create_user(data)
 
     def task_payload(self):
         return self.board.payload()
