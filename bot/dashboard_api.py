@@ -169,7 +169,12 @@ class TaskBoard:
         self.db = db
 
     def payload(self):
-        return {"tasks": task_payloads(self.db)}
+        departments = [
+            {"code": item["code"], "name": item["name"]}
+            for item in self.db.ops.list("direction", limit=500)
+            if item.get("state") == "active"
+        ]
+        return {"tasks": task_payloads(self.db), "departments": departments}
 
     @staticmethod
     def _version(data):
@@ -553,7 +558,7 @@ class DashboardAPIServer:
         return self.board.create(data)
 
     def update_mini_task(self, task_id, data, actor_id):
-        return self.board.update_status(
+        return self.board.update(
             task_id, data, source="miniapp:kanban", actor_id=actor_id,
         )
 

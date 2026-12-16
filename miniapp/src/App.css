@@ -1094,3 +1094,113 @@ footer {
     max-width: 760px;
   }
 }
+
+
+/* Редактирование задачи */
+.task-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-card-actions .status-select {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.task-edit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 800;
+  transition: background 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out;
+}
+
+.task-edit-button:hover {
+  border-color: var(--primary);
+  background: var(--surface-muted);
+}
+
+.task-edit-button:active {
+  transform: scale(0.97);
+}
+
+.task-editor {
+  max-width: 760px;
+  padding: 20px 0 24px;
+  scroll-margin-top: 12px;
+}
+
+.task-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.task-editor-heading h2,
+.task-editor-heading p {
+  margin: 0;
+}
+
+.task-editor-heading h2 {
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.task-editor-heading p {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.task-editor-form {
+  margin-top: 20px;
+}
+
+.task-editor-grid {
+  display: grid;
+  gap: 18px;
+}
+
+.task-editor .error-banner {
+  margin: 0;
+}
+
+.task-editor-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.task-editor-actions .primary-button,
+.task-editor-actions .secondary-button {
+  width: 100%;
+  min-height: 48px;
+}
+
+@media (min-width: 560px) {
+  .task-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .task-editor-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .task-editor-actions .primary-button,
+  .task-editor-actions .secondary-button {
+    width: auto;
+  }
+}

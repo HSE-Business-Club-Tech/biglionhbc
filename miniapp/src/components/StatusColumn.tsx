@@ -8,9 +8,10 @@ interface StatusColumnProps {
   tasks: Task[]
   pendingIds: Set<string>
   onStatusChange: (task: Task, status: TaskStatus) => void
+  onEdit: (task: Task) => void
 }
 
-export function StatusColumn({ status, label, tasks, pendingIds, onStatusChange }: StatusColumnProps) {
+export function StatusColumn({ status, label, tasks, pendingIds, onStatusChange, onEdit }: StatusColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: `status:${status}` })
   return (
     <section
@@ -30,6 +31,7 @@ export function StatusColumn({ status, label, tasks, pendingIds, onStatusChange 
             task={task}
             pending={pendingIds.has(task.id)}
             onStatusChange={onStatusChange}
+            onEdit={onEdit}
           />
         ))}
         {tasks.length === 0 && <p className="empty-column">Перетащите задачу сюда</p>}

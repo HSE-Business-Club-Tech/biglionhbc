@@ -5,6 +5,7 @@ import type {
   MeetingCreateResponse,
   MeetingsResponse,
   Task,
+  TaskDetailsInput,
   TasksResponse,
   TaskStatus,
 } from '../types'
@@ -54,6 +55,13 @@ export function updateTaskStatus(task: Task, status: TaskStatus) {
   return request<{ task: Task }>(`/tasks/${encodeURIComponent(task.id)}`, {
     method: 'PUT',
     body: JSON.stringify({ version: task.version, status }),
+  })
+}
+
+export function updateTaskDetails(task: Task, input: TaskDetailsInput) {
+  return request<{ task: Task }>(`/tasks/${encodeURIComponent(task.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...input, version: task.version }),
   })
 }
 

@@ -20,7 +20,23 @@ export interface Task {
   kind: string
   board: string
   stream: string | null
+  note: string | null
   updated_at: string | null
+}
+
+export interface TaskDepartment {
+  code: string
+  name: string
+}
+
+export interface TaskDetailsInput {
+  title: string
+  dept: string
+  owner: string | null
+  due: string | null
+  kind: 'ops' | 'project'
+  status: TaskStatus
+  note: string | null
 }
 
 export interface MiniUser {
@@ -31,6 +47,7 @@ export interface MiniUser {
 
 export interface TasksResponse {
   tasks: Task[]
+  departments: TaskDepartment[]
   user: MiniUser
 }
 

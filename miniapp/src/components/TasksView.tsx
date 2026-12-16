@@ -13,9 +13,10 @@ import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
 import { RefreshCw, Search, X } from 'lucide-react'
 import { StatusColumn } from './StatusColumn'
 import { TaskCard } from './TaskCard'
-import { ApiError, loadTasks, updateTaskStatus } from '../lib/api'
+import { TaskEditForm } from './TaskEditForm'
+import { ApiError, loadTasks, updateTaskDetails, updateTaskStatus } from '../lib/api'
 import { isOverdue, STATUSES } from '../types'
-import type { MiniUser, Task, TaskStatus } from '../types'
+import type { MiniUser, Task, TaskDepartment, TaskDetailsInput, TaskStatus } from '../types'
 
 type Filter = 'all' | 'mine' | 'overdue'
 
@@ -29,6 +30,7 @@ interface TasksViewProps {
 
 export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }: TasksViewProps) {
   const [tasks, setTasks] = useState<Task[]>([])
+  const [availableDepartments, setAvailableDepartments] = useState<TaskDepartment[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -38,6 +40,7 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
   const [dept, setDept] = useState('all')
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [editingTask, setEditingTask] = useState<Task | null>(null)
 
   const fetchTasks = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true)
@@ -47,6 +50,7 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
     try {
       const payload = await loadTasks()
       setTasks(payload.tasks.filter((task) => task.status !== 'cancelled'))
+      setAvailableDepartments(payload.departments)
       onUser(payload.user)
       onUpdated(new Date())
     } catch (caught) {
@@ -61,6 +65,12 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
   useEffect(() => {
     void fetchTasks(refreshKey > 0)
   }, [fetchTasks, refreshKey])
+
+  useEffect(() => {
+    if (!editingTask) return
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document.getElementById('task-editor')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+  }, [editingTask])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -122,6 +132,44 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
     }
   }, [pendingIds])
 
+  const saveDetails = useCallback(async (task: Task, input: TaskDetailsInput) => {
+    setError('')
+    setNotice('')
+    setPendingIds((current) => new Set(current).add(task.id))
+    try {
+      const result = await updateTaskDetails(task, input)
+      setTasks((current) => current.map((item) => item.id === task.id ? result.task : item))
+      setEditingTask(null)
+      setNotice(`${task.id} · изменения сохранены в общей базе`)
+      onUpdated(new Date())
+      requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-task-edit="${task.id}"]`)?.focus())
+    } catch (caught) {
+      const current = caught instanceof ApiError ? caught.current as Task | undefined : undefined
+      if (current) setTasks((items) => items.map((item) => item.id === task.id ? current : item))
+      throw caught
+    } finally {
+      setPendingIds((current) => {
+        const next = new Set(current)
+        next.delete(task.id)
+        return next
+      })
+    }
+  }, [onUpdated])
+
+  const openEditor = (task: Task) => {
+    if (pendingIds.has(task.id) || task.kind === 'recurring') return
+    setError('')
+    setNotice('')
+    setEditingTask({ ...task })
+  }
+
+  const closeEditor = () => {
+    if (!editingTask) return
+    const taskId = editingTask.id
+    setEditingTask(null)
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-task-edit="${taskId}"]`)?.focus())
+  }
+
   const onDragStart = (event: DragStartEvent) => {
     setNotice('')
     setActiveId(String(event.active.id))
@@ -144,6 +192,16 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
 
   return (
     <>
+      {editingTask && (
+        <TaskEditForm
+          key={editingTask.id}
+          task={editingTask}
+          departments={availableDepartments}
+          onCancel={closeEditor}
+          onSave={(input) => saveDetails(editingTask, input)}
+        />
+      )}
+
       <section className="summary" aria-label="Сводка задач">
         <div><strong>{openCount}</strong><span>открытых</span></div>
         <div><strong>{doingCount}</strong><span>в работе</span></div>
@@ -227,6 +285,7 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
                 tasks={visibleTasks.filter((task) => task.status === status.id)}
                 pendingIds={pendingIds}
                 onStatusChange={(task, nextStatus) => void changeStatus(task, nextStatus)}
+                onEdit={openEditor}
               />
             ))}
           </div>

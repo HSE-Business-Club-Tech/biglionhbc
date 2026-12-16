@@ -63,7 +63,10 @@ class MiniAppHttpTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = DB(self.tmp.name + "/test.db")
         self.db.ops.create("person", {"user_id": 42, "username": "ivan", "name": "Иван"})
-        self.task = self.db.ops.create("task", {"title": "Задача Mini App", "status": "todo"})
+        self.db.ops.create("direction", {"code": "event", "name": "Event"})
+        self.task = self.db.ops.create("task", {
+            "title": "Задача Mini App", "status": "todo", "dept": "event",
+        })
         self.auth = MiniAppAuth(self.db, TOKEN, clock=lambda: NOW)
         self.server = DashboardAPIServer(
             self.db, SimpleNamespace(retry_invitations=AsyncMock()), host="127.0.0.1", port=0,
@@ -102,6 +105,7 @@ class MiniAppHttpTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["user"]["user_id"], 42)
         self.assertEqual(payload["tasks"][0]["id"], self.task["id"])
+        self.assertEqual(payload["departments"], [{"code": "event", "name": "Event"}])
 
     def test_http_update_records_miniapp_source_and_actor(self):
         status, payload = self.request(
@@ -114,11 +118,32 @@ class MiniAppHttpTest(unittest.TestCase):
         self.assertEqual(history["source"], "miniapp:kanban")
         self.assertEqual(history["actor_id"], 42)
 
+    def test_http_update_details_and_read_back(self):
+        status, payload = self.request(
+            f"/api/mini/tasks/{self.task['id']}", "PUT", {
+                "version": 1, "title": "Обновлено в Mini App", "dept": "event",
+                "owner": " @ivan ", "due": "2027-01-15", "kind": "project",
+                "status": "review", "note": " Новый контекст ",
+            }, init_data=signed_init_data(),
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["task"]["title"], "Обновлено в Mini App")
+        self.assertEqual(payload["task"]["owner"], "@ivan")
+        self.assertEqual(payload["task"]["version"], 2)
+        status, read_back = self.request("/api/mini/tasks", init_data=signed_init_data())
+        self.assertEqual(status, 200)
+        task = read_back["tasks"][0]
+        self.assertEqual((task["kind"], task["status"], task["note"]), ("project", "review", "Новый контекст"))
+        history = self.db.ops.history("task", self.task["id"])[0]
+        self.assertEqual((history["source"], history["actor_id"]), ("miniapp:kanban", 42))
+
     def test_http_conflict_returns_current_task(self):
         self.db.ops.update("task", self.task["id"], {"status": "review"}, expected_version=1)
         status, payload = self.request(
-            f"/api/mini/tasks/{self.task['id']}", "PUT", {"version": 1, "status": "doing"},
-            init_data=signed_init_data(),
+            f"/api/mini/tasks/{self.task['id']}", "PUT", {
+                "version": 1, "title": "Задача Mini App", "dept": "event", "owner": None,
+                "due": None, "kind": "ops", "status": "doing", "note": None,
+            }, init_data=signed_init_data(),
         )
         self.assertEqual(status, 409)
         self.assertEqual(payload["current"]["status"], "review")

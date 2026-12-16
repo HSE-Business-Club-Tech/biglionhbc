@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { CalendarDays, GripVertical, LoaderCircle, UserRound } from 'lucide-react'
+import { CalendarDays, GripVertical, LoaderCircle, Pencil, UserRound } from 'lucide-react'
 import { formatDue, isOverdue, STATUSES } from '../types'
 import type { Task, TaskStatus } from '../types'
 
@@ -9,15 +9,17 @@ interface TaskCardProps {
   pending?: boolean
   overlay?: boolean
   onStatusChange?: (task: Task, status: TaskStatus) => void
+  onEdit?: (task: Task) => void
 }
 
-export function TaskCard({ task, pending = false, overlay = false, onStatusChange }: TaskCardProps) {
+export function TaskCard({ task, pending = false, overlay = false, onStatusChange, onEdit }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: overlay ? `overlay-${task.id}` : task.id,
     disabled: pending || overlay,
   })
   const overdue = isOverdue(task)
   const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined
+  const recurring = task.kind === 'recurring'
 
   return (
     <article
@@ -29,7 +31,7 @@ export function TaskCard({ task, pending = false, overlay = false, onStatusChang
     >
       <div className="task-card-top">
         <span className="task-id">{task.id}</span>
-        <span className="task-kind">{task.kind === 'project' ? 'Проект' : task.kind === 'recurring' ? 'Регулярная' : 'Задача'}</span>
+        <span className="task-kind">{task.kind === 'project' ? 'Проект' : recurring ? 'Регулярная' : 'Задача'}</span>
         {!overlay && (
           <button
             type="button"
@@ -56,16 +58,30 @@ export function TaskCard({ task, pending = false, overlay = false, onStatusChang
         {task.dept && <span className="dept-tag">#{task.dept}</span>}
       </div>
       {!overlay && (
-        <label className="status-select">
-          <span className="visually-hidden">Статус задачи {task.id}</span>
-          <select
-            value={task.status}
-            disabled={pending}
-            onChange={(event) => onStatusChange?.(task, event.target.value as TaskStatus)}
+        <div className="task-card-actions">
+          <label className="status-select">
+            <span className="visually-hidden">Статус задачи {task.id}</span>
+            <select
+              value={task.status}
+              disabled={pending}
+              onChange={(event) => onStatusChange?.(task, event.target.value as TaskStatus)}
+            >
+              {STATUSES.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="task-edit-button"
+            data-task-edit={task.id}
+            aria-label={`Изменить задачу ${task.id}`}
+            title={recurring ? 'Регулярные циклы редактируются через бота' : 'Изменить задачу'}
+            disabled={pending || recurring}
+            onClick={() => onEdit?.(task)}
           >
-            {STATUSES.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
-          </select>
-        </label>
+            <Pencil size={16} aria-hidden="true" />
+            <span>Изменить</span>
+          </button>
+        </div>
       )}
     </article>
   )
