@@ -22,6 +22,7 @@ class FakeCalendar:
         self.default_minutes = 60
         self.created = []
         self.updated = []
+        self.deleted = []
 
     async def create(self, title, start, end=None, description="", uid=None):
         self.created.append({"title": title, "start": start, "end": end, "description": description, "uid": uid})
@@ -33,6 +34,9 @@ class FakeCalendar:
             "description": description,
         })
         return event_id, event_id
+
+    async def delete(self, event_id, uid):
+        self.deleted.append({"event_id": event_id, "uid": uid})
 
 
 class FakeMailer:
@@ -130,6 +134,27 @@ class CalendarTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValidationError):
             await self.board.update(created["uid"], self.data(version=created["version"] + 1))
 
+    async def test_delete_checks_version_then_cancels_caldav_and_invitations(self):
+        created = (await self.board.create(self.data()))["meeting"]
+        initial_calls = len(self.mailer.calls)
+        with self.assertRaises(ConflictError):
+            await self.board.cancel(created["uid"], {"version": created["version"] + 1})
+        self.assertEqual(self.calendar.deleted, [])
+        self.assertEqual(len(self.mailer.calls), initial_calls)
+
+        result = await self.board.cancel(created["uid"], {"version": created["version"]})
+        cancelled = result["meeting"]
+        self.assertEqual(cancelled["status"], "cancelled")
+        self.assertEqual(cancelled["closure_state"], "neutral")
+        self.assertEqual(self.calendar.deleted, [{
+            "event_id": created["calendar_event_id"], "uid": created["uid"],
+        }])
+        self.assertEqual(self.mailer.calls[-1]["method"], "CANCEL")
+        self.assertEqual(self.mailer.calls[-1]["recipients"], ["ivan@example.ru"])
+        stored = self.db.ops.get("meeting", created["uid"])
+        self.assertEqual(stored["status"], "cancelled")
+        self.assertEqual(self.db.ops.history("meeting", created["uid"])[0]["source"], "dashboard:calendar_delete")
+
     async def test_dashboard_followup_uses_existing_shared_service(self):
         created = (await self.board.create(self.data()))["meeting"]
         result = self.board.save_followup(created["uid"], {
@@ -205,6 +230,24 @@ class CalendarHttpTest(unittest.TestCase):
             f"/api/calendar/{meeting['uid']}", "PUT", self.data(version=99), origin="https://attacker.example",
         )
         self.assertEqual(status, 403)
+        status, _ = self.request(
+            f"/api/calendar/{meeting['uid']}", "DELETE", {"version": updated["meeting"]["version"]},
+            origin="https://attacker.example",
+        )
+        self.assertEqual(status, 403)
+        status, _ = self.request(
+            f"/api/calendar/{meeting['uid']}", "DELETE", {"version": updated["meeting"]["version"] + 1},
+        )
+        self.assertEqual(status, 409)
+        status, deleted = self.request(
+            f"/api/calendar/{meeting['uid']}", "DELETE", {"version": updated["meeting"]["version"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(deleted["meeting"]["status"], "cancelled")
+        status, payload = self.request("/api/calendar")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["meetings"][0]["status"], "cancelled")
+        self.assertEqual(self.db.ops.get("meeting", meeting["uid"])["status"], "cancelled")
         self.assertEqual(len(self.db.ops.list("meeting")), 1)
 
 

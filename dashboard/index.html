@@ -453,7 +453,17 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <div class="calendar-delivery" id="meetingDelivery"></div>
           <div class="calendar-followup-preview" id="meetingFollowupPreview" hidden></div>
         </div>
-        <div class="form-actions"><button class="btn primary" type="submit" id="meetingSave">Создать встречу</button><button class="btn secondary" type="button" id="meetingFollowup" hidden>Фоллоу-ап</button><button class="btn secondary" type="button" id="meetingCancel">Отмена</button></div>
+        <div class="form-actions"><button class="btn primary" type="submit" id="meetingSave">Создать встречу</button><button class="btn secondary" type="button" id="meetingFollowup" hidden>Фоллоу-ап</button><button class="btn secondary" type="button" id="meetingCancel">Отмена</button><button class="btn secondary danger" type="button" id="meetingDelete" hidden>Удалить встречу</button></div>
+      </form>
+    </dialog>
+    <dialog class="calendar-dialog calendar-delete-dialog" id="meetingDeleteDialog" aria-labelledby="meetingDeleteTitle">
+      <form id="meetingDeleteForm">
+        <div class="calendar-dialog-head"><div><h3 id="meetingDeleteTitle">Удалить встречу?</h3><p id="meetingDeleteMeetingTitle"></p></div><button class="btn secondary icon" type="button" id="meetingDeleteClose" aria-label="Закрыть подтверждение">×</button></div>
+        <div class="calendar-dialog-body">
+          <div class="form-feedback" id="meetingDeleteFeedback" role="status" aria-live="polite"></div>
+          <p class="calendar-delete-note">Встреча исчезнет из календаря и архивов. Событие в Яндекс Календаре будет отменено, а участникам с отправленным приглашением уйдёт уведомление об отмене.</p>
+        </div>
+        <div class="form-actions"><button class="btn primary danger-confirm" type="submit" id="meetingDeleteConfirm">Да, удалить</button><button class="btn secondary" type="button" id="meetingDeleteCancel">Вернуться к встрече</button></div>
       </form>
     </dialog>
     <dialog class="calendar-dialog" id="followupDialog" aria-labelledby="followupDialogTitle">

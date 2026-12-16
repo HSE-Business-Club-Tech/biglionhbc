@@ -254,8 +254,17 @@ class MeetingService:
             actor_id=actor_id, source="command:meeting",
         )
 
-    async def cancel(self, meeting_id, actor_id=None):
+    async def cancel(
+        self, meeting_id, actor_id=None, expected_version=None, source="confirm:meeting_cancel",
+    ):
         meeting = self.db.ops.require("meeting", meeting_id)
+        if expected_version is not None:
+            if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 1:
+                raise ValidationError("Укажите актуальную версию встречи.")
+            if meeting["version"] != expected_version:
+                raise ConflictError("meeting", meeting_id, meeting)
+        if meeting["status"] == "cancelled":
+            raise ValidationError("Встреча уже отменена.")
         if self.calendar.enabled and meeting.get("calendar_event_id"):
             await self.calendar.delete(meeting["calendar_event_id"], meeting["uid"])
         recipients = [
@@ -265,7 +274,7 @@ class MeetingService:
         cancel_results = await self.mailer.send(meeting, recipients, method="CANCEL") if recipients else []
         updated = self.db.ops.update("meeting", meeting_id, {
             "status": "cancelled", "closure_state": "neutral", "followup_reminded_at": None,
-        }, actor_id=actor_id, source="confirm:meeting_cancel", expected_version=meeting["version"])
+        }, actor_id=actor_id, source=source, expected_version=meeting["version"])
         return updated, cancel_results
 
     def recipients_for(self, meeting):

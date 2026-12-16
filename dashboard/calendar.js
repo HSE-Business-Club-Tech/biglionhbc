@@ -86,7 +86,7 @@
     const kind = kindLabels[meeting.kind] ? meeting.kind : 'team';
     const date = parseDate(meeting.start);
     if (agenda) {
-      return `<button type="button" class="calendar-agenda-item" data-meeting-id="${esc(meeting.uid)}"><span><strong>${esc(meeting.title)}</strong><small>${esc(kindLabels[kind])}${meeting.participants?.length ? ' · ' + esc(meeting.participants.join(', ')) : ''}</small></span><time>${date ? esc(timeFormat.format(date)) : ''}</time></button>`;
+      return `<button type="button" class="calendar-agenda-item kind-${esc(kind)}" data-meeting-id="${esc(meeting.uid)}"><span><strong>${esc(meeting.title)}</strong><small>${esc(kindLabels[kind])}${meeting.participants?.length ? ' · ' + esc(meeting.participants.join(', ')) : ''}</small></span><time>${date ? esc(timeFormat.format(date)) : ''}</time></button>`;
     }
     if (!meeting.uid) return `<span class="cal-meeting"><small>${date ? esc(timeFormat.format(date)) : ''}</small>${esc(meeting.title)}</span>`;
     return `<button type="button" class="cal-meeting kind-${esc(kind)}" data-meeting-id="${esc(meeting.uid)}" title="${esc(kindLabels[kind])}"><small>${date ? esc(timeFormat.format(date)) : ''} · ${esc(kindLabels[kind])}</small>${esc(meeting.title)}</button>`;
@@ -135,9 +135,10 @@
   function archiveCard(meeting) {
     const followup = followupOf(meeting);
     const date = parseDate(meeting.start);
+    const kind = kindLabels[meeting.kind] ? meeting.kind : 'team';
     const participants = (meeting.participants || []).join(', ') || 'Участники не указаны';
     const state = followup ? (FOLLOWUP_STATES[followup.state] || followup.state) : 'Фоллоу-ап не заполнен';
-    return `<button type="button" class="calendar-archive-row" data-meeting-id="${esc(meeting.uid)}"><span class="calendar-archive-top"><span class="calendar-archive-title">${esc(meeting.title)}</span><time class="calendar-archive-date" datetime="${esc(meeting.start)}">${date ? esc(archiveDateFormat.format(date)) : esc(meeting.start)}</time></span><span class="calendar-archive-meta">${esc(participants)}</span>${followup?.summary ? `<span class="calendar-archive-summary">${esc(followup.summary)}</span>` : ''}<span class="calendar-archive-followup ${followup && followup.state !== 'draft' ? 'ready' : ''}">${esc(state)}</span></button>`;
+    return `<button type="button" class="calendar-archive-row kind-${esc(kind)}" data-meeting-id="${esc(meeting.uid)}"><span class="calendar-archive-top"><span class="calendar-archive-title">${esc(meeting.title)}</span><time class="calendar-archive-date" datetime="${esc(meeting.start)}">${date ? esc(archiveDateFormat.format(date)) : esc(meeting.start)}</time></span><span class="calendar-archive-meta">${esc(participants)}</span>${followup?.summary ? `<span class="calendar-archive-summary">${esc(followup.summary)}</span>` : ''}<span class="calendar-archive-followup ${followup && followup.state !== 'draft' ? 'ready' : ''}">${esc(state)}</span></button>`;
   }
 
   function renderArchive(kind, target, countTarget) {
@@ -264,6 +265,7 @@
     $('meetingComments').value = meeting?.comments || '';
     $('meetingSave').textContent = meeting ? 'Сохранить изменения' : 'Создать встречу';
     $('meetingFollowup').hidden = !meeting;
+    $('meetingDelete').hidden = !meeting;
     $('meetingDelivery').innerHTML = deliveryHtml(meeting);
     renderFollowupPreview(meeting);
     feedback('meetingFeedback', '');
@@ -277,6 +279,49 @@
     selectedId = null;
     saving = false;
     $('meetingSave').disabled = false;
+  }
+
+  function openDeleteConfirm() {
+    if (saving) return;
+    const meeting = meetingById(selectedId);
+    if (!meeting) return;
+    $('meetingDeleteMeetingTitle').textContent = `${meeting.uid} · ${meeting.title}`;
+    feedback('meetingDeleteFeedback', '');
+    if ($('meetingDialog').open) $('meetingDialog').close();
+    if (!$('meetingDeleteDialog').open) $('meetingDeleteDialog').showModal();
+    requestAnimationFrame(() => $('meetingDeleteCancel').focus());
+  }
+
+  function closeDeleteConfirm(reopen = true) {
+    if ($('meetingDeleteDialog').open) $('meetingDeleteDialog').close();
+    saving = false;
+    $('meetingDeleteConfirm').disabled = false;
+    if (reopen) openEditor(meetingById(selectedId));
+  }
+
+  async function deleteMeeting(event) {
+    event.preventDefault();
+    if (saving) return;
+    const meeting = meetingById(selectedId);
+    if (!meeting) return;
+    saving = true;
+    $('meetingDeleteConfirm').disabled = true;
+    feedback('meetingDeleteFeedback', 'Удаляем встречу и синхронизируем календарь…', 'busy');
+    try {
+      await request(`/api/calendar/${encodeURIComponent(meeting.uid)}`, {
+        method: 'DELETE', body: JSON.stringify({ version: meeting.version }),
+      });
+      meetings = meetings.filter(item => item.uid !== meeting.uid);
+      closeDeleteConfirm(false);
+      closeEditor();
+      render();
+      feedback('calendarFeedback', 'Встреча удалена. Календарь и архивы обновлены.', 'success');
+    } catch (error) {
+      const message = error.status === 409 ? 'Встреча уже изменилась в другом окне. Закройте карточку, обновите календарь и повторите удаление.' : error.message;
+      feedback('meetingDeleteFeedback', message, 'error');
+      saving = false;
+      $('meetingDeleteConfirm').disabled = false;
+    }
   }
 
   function openFollowup() {
@@ -395,6 +440,11 @@
   $('meetingClose').addEventListener('click', closeEditor);
   $('meetingCancel').addEventListener('click', closeEditor);
   $('meetingFollowup').addEventListener('click', openFollowup);
+  $('meetingDelete').addEventListener('click', openDeleteConfirm);
+  $('meetingDeleteForm').addEventListener('submit', deleteMeeting);
+  $('meetingDeleteClose').addEventListener('click', closeDeleteConfirm);
+  $('meetingDeleteCancel').addEventListener('click', closeDeleteConfirm);
+  $('meetingDeleteDialog').addEventListener('cancel', event => { event.preventDefault(); closeDeleteConfirm(); });
   $('followupForm').addEventListener('submit', saveFollowup);
   $('followupClose').addEventListener('click', () => closeFollowup());
   $('followupCancel').addEventListener('click', () => closeFollowup());

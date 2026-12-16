@@ -550,6 +550,18 @@ class DashboardCalendar:
         )
         return {"meeting": self.mini._payload(updated)}
 
+    async def cancel(self, meeting_id, data, actor_id=None):
+        if not isinstance(data, dict) or set(data) != {"version"}:
+            raise ValidationError("Передайте актуальную версию встречи.")
+        version = data.get("version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию встречи.")
+        updated, _ = await self.meeting_service.cancel(
+            meeting_id, actor_id=actor_id, expected_version=version,
+            source="dashboard:calendar_delete",
+        )
+        return {"meeting": self.mini._payload(updated)}
+
     def save_followup(self, meeting_id, data, actor_id=None):
         fields = {"version", "summary", "decisions", "tasks", "state"}
         if not isinstance(data, dict) or set(data) != fields:
@@ -719,6 +731,27 @@ class DashboardAPIServer:
                     log.exception("Dashboard PUT failed")
                     return self._json(500, {"error": "Не удалось сохранить изменение."})
 
+            def do_DELETE(self):
+                try:
+                    if not self._origin_allowed():
+                        return self._json(403, {"error": "Запрос с другого источника отклонён."})
+                    path = urlparse(self.path).path
+                    calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
+                    if not calendar_match:
+                        return self._json(404, {"error": "Объект не найден."})
+                    result = api.delete_calendar_meeting(calendar_match.group(1), self._body())
+                    return self._json(200, result)
+                except ConflictError as exc:
+                    return self._json(409, {"error": str(exc), "current": exc.current})
+                except (ValidationError, NotFoundError) as exc:
+                    code = 404 if isinstance(exc, NotFoundError) else 400
+                    return self._json(code, {"error": str(exc)})
+                except (ValueError, TypeError, json.JSONDecodeError):
+                    return self._json(400, {"error": "Некорректный JSON-запрос."})
+                except Exception:
+                    log.exception("Dashboard DELETE failed")
+                    return self._json(500, {"error": "Не удалось удалить встречу."})
+
         self.httpd = ThreadingHTTPServer((host, int(port)), Handler)
         self.httpd.daemon_threads = True
         self.thread = None
@@ -777,6 +810,9 @@ class DashboardAPIServer:
 
     def update_calendar_followup(self, meeting_id, data):
         return self.calendar.save_followup(meeting_id, data)
+
+    def delete_calendar_meeting(self, meeting_id, data):
+        return asyncio.run(self.calendar.cancel(meeting_id, data))
 
     def start(self):
         if self.thread and self.thread.is_alive():
