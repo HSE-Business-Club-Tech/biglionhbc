@@ -39,6 +39,93 @@
     return `<div class="tower-preview" aria-hidden="true"><div class="tower-preview-title"><strong>Ближайшие дедлайны</strong><span class="tag num">${tasks.length}</span></div>${tasks.length ? `<ol>${tasks.slice(0, 3).map(task => `<li><time>${esc(dateLabel(task.due))}</time><span>${esc(task.title)}</span></li>`).join('')}</ol>${tasks.length > 3 ? `<p class="more">Открыть весь реестр · ещё ${tasks.length - 3}</p>` : '<p class="more">Открыть весь реестр</p>'}` : '<p class="more">Активных задач со сроком нет</p>'}</div>`;
   }
 
+  const trafficMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let trafficAnimations = [];
+  const vehiclePose = (x, y, rotation) => `translate(${x}px,${y}px) translate(-50%,-50%) rotate(${rotation}deg)`;
+  function syncTrafficMotion() {
+    trafficAnimations.forEach(({ animation, stillTime }) => {
+      if (trafficMotion.matches) {
+        animation.pause();
+        animation.currentTime = stillTime;
+      } else {
+        animation.play();
+      }
+    });
+  }
+
+  function renderAirportTraffic(tasks) {
+    const scene = document.querySelector('.airport-scene');
+    const roads = $('airportServiceRoads');
+    const vehicles = $('airportVehicles');
+    trafficAnimations = [];
+    if (!scene || !roads || !vehicles) return;
+    const sceneRect = scene.getBoundingClientRect();
+    const gateRects = [...document.querySelectorAll('.airport-gate')].map(gate => {
+      const rect = gate.getBoundingClientRect();
+      return { left: rect.left - sceneRect.left, right: rect.right - sceneRect.left };
+    });
+    if (gateRects.length !== D.departments.length) return;
+    const gaps = Array.from({ length: 4 }, (_, index) => (gateRects[index].right + gateRects[index + 1].left) / 2);
+    const towerRect = $('controlTower').getBoundingClientRect();
+    const tower = {
+      left: towerRect.left - sceneRect.left,
+      right: towerRect.right - sceneRect.left,
+      center: towerRect.left + towerRect.width / 2 - sceneRect.left
+    };
+    const laneY = 480;
+    const roadParts = ['<span class="service-road mid"></span>'];
+    gaps.forEach(x => {
+      roadParts.push(`<span class="service-road vertical" style="left:${x}px"></span>`);
+    });
+    roadParts.push(`<span class="service-road lower" style="left:44px;width:${Math.max(0, tower.left - 50)}px"></span>`);
+    roadParts.push(`<span class="service-road lower" style="left:${tower.right + 6}px;width:${Math.max(0, scene.clientWidth - tower.right - 50)}px"></span>`);
+    roads.innerHTML = roadParts.join('');
+
+    const configs = [];
+    D.departments.forEach((item, index) => {
+      const own = tasks.filter(task => task.dept === item.id);
+      const count = Math.ceil(own.length / 3);
+      const column = index % 5;
+      const row = Math.floor(index / 5);
+      const laneX = gaps[Math.min(column, gaps.length - 1)] + (row === 0 ? -10 : 10);
+      const targetY = row === 0 ? 73 : 297;
+      const leftSide = laneX < tower.center;
+      const startX = leftSide ? tower.left - 22 : tower.right + 22;
+      const horizontal = Math.abs(startX - laneX);
+      const vertical = laneY - targetY;
+      const color = colors[item.id] || fallbackColors[index % fallbackColors.length];
+      for (let vehicleIndex = 0; vehicleIndex < count; vehicleIndex += 1) {
+        configs.push({ item, index, own: own.length, vehicleIndex, count, laneX, targetY, startX, horizontal, vertical, leftSide, color });
+      }
+    });
+    vehicles.innerHTML = configs.map((config, index) => `<div class="service-vehicle" data-traffic="${index}" data-dept="${esc(config.item.id)}" data-task-count="${config.own}" data-vehicle-index="${config.vehicleIndex}" style="--dept-color:${config.color}" aria-hidden="true">${vehicleSvg()}</div>`).join('');
+    configs.forEach((config, index) => {
+      const turn = config.horizontal / (config.horizontal + config.vertical) * 0.5;
+      const outwardRotation = config.leftSide ? 180 : 0;
+      const returnRotation = config.leftSide ? 0 : 180;
+      const frames = [
+        { offset: 0, transform: vehiclePose(config.startX, laneY, outwardRotation) },
+        { offset: Math.max(0, turn - 0.000001), transform: vehiclePose(config.laneX, laneY, outwardRotation) },
+        { offset: turn, transform: vehiclePose(config.laneX, laneY, -90) },
+        { offset: 0.5, transform: vehiclePose(config.laneX, config.targetY, -90) },
+        { offset: 0.500001, transform: vehiclePose(config.laneX, config.targetY, 90) },
+        { offset: 1 - turn, transform: vehiclePose(config.laneX, laneY, 90) },
+        { offset: 1 - turn + 0.000001, transform: vehiclePose(config.laneX, laneY, returnRotation) },
+        { offset: 1, transform: vehiclePose(config.startX, laneY, returnRotation) }
+      ];
+      const duration = Math.max(12000, Math.round((config.horizontal + config.vertical) * 2 / 42 * 1000));
+      const animation = vehicles.children[index].animate(frames, {
+        duration,
+        iterations: Infinity,
+        iterationStart: (config.vehicleIndex / config.count + (config.index % 4) * 0.13) % 1
+      });
+      const stillTime = duration * (0.08 + 0.36 * (config.vehicleIndex + 1) / (config.count + 1));
+      trafficAnimations.push({ animation, stillTime });
+    });
+    $('airportTrafficNote').textContent = `1 машинка ≈ 3 активные задачи · всего ${configs.length}`;
+    syncTrafficMotion();
+  }
+
   function renderTower() {
     if (!$('airportGates')) return;
     const tasks = activeTasks();
@@ -73,6 +160,7 @@
     $('airportFleetNote').textContent = counts.length === D.departments.length
       ? 'Размер самолёта отражает численность команды.'
       : 'Сейчас самолёты одинаковые: численность команд ещё не заполнена.';
+    renderAirportTraffic(tasks);
   }
 
   function deadlineCard(task) {
@@ -119,6 +207,17 @@
     }
   }
   setupDeadlines();
+  trafficMotion.addEventListener('change', syncTrafficMotion);
+  const airportScene = document.querySelector('.airport-scene');
+  if (airportScene && 'ResizeObserver' in window) {
+    let resizeFrame = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        if (location.hash === '#tower') renderTower();
+      });
+    }).observe(airportScene);
+  }
   window.addEventListener('hashchange', route);
   window.addEventListener('focus', route);
   route();
