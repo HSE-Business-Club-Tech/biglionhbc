@@ -66,13 +66,36 @@
 .airport-runway{position:absolute;left:0;right:0;bottom:0;height:54px;border-top:2px solid oklch(0.72 0.03 250 / .25);background:oklch(0.13 0.025 256);overflow:hidden}
 .airport-runway::before{content:"";position:absolute;left:0;right:0;top:24px;border-top:2px dashed oklch(0.88 0.04 90 / .65)}
 .runway-label{position:absolute;right:24px;top:14px;color:oklch(0.82 0.03 250 / .65);font-size:12px;font-weight:600;letter-spacing:.16em}
-.service-vehicle{position:absolute;left:50%;top:77%;z-index:4;width:30px;height:18px;color:oklch(0.84 0.12 88);pointer-events:none;will-change:transform;animation:service-route-one 18s linear infinite}
-.service-vehicle.two{color:oklch(0.75 0.12 185);animation-name:service-route-two;animation-duration:22s;animation-delay:-8s}
-.service-vehicle.three{color:oklch(0.83 0.09 250);animation-name:service-route-three;animation-duration:20s;animation-delay:-13s}
+.airport-service-roads{position:absolute;inset:0;z-index:1;pointer-events:none}
+.service-road{position:absolute;overflow:hidden;border:1px solid oklch(0.72 0.03 250 / .2);border-radius:6px;background:oklch(0.14 0.025 256)}
+.service-road::after{content:"";position:absolute;opacity:.55}
+.service-road.mid{left:44px;right:44px;top:234px;height:30px}
+.service-road.mid::after{left:8px;right:8px;top:50%;border-top:1px dashed oklch(0.82 0.03 250 / .65)}
+.service-road.left,.service-road.right{top:40px;bottom:70px;width:28px}
+.service-road.left{left:8px}.service-road.right{right:8px}
+.service-road.left::after,.service-road.right::after{top:8px;bottom:8px;left:50%;border-left:1px dashed oklch(0.82 0.03 250 / .65)}
+.service-vehicle{position:absolute;left:50%;top:249px;z-index:2;width:30px;height:18px;color:oklch(0.84 0.12 88);pointer-events:none;will-change:transform;transform:translate(-50%,-50%);animation:service-route-one 22s linear infinite}
+.service-vehicle.two{left:auto;right:22px;top:50%;color:oklch(0.75 0.12 185);transform:translate(50%,-50%) rotate(-90deg);animation-name:service-route-two;animation-duration:24s;animation-delay:-8s}
+.service-vehicle.three{left:22px;top:50%;color:oklch(0.83 0.09 250);transform:translate(-50%,-50%) rotate(90deg);animation-name:service-route-three;animation-duration:26s;animation-delay:-13s}
 .service-vehicle svg{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 3px oklch(0.08 0.03 256 / .6))}
-@keyframes service-route-one{0%,100%{transform:translate(-50%,-50%) translate(0,0)}25%{transform:translate(-50%,-50%) translate(-385px,-230px)}50%{transform:translate(-50%,-50%) translate(-210px,-160px)}75%{transform:translate(-50%,-50%) translate(-110px,-30px)}}
-@keyframes service-route-two{0%,100%{transform:translate(-50%,-50%) translate(0,0) scaleX(-1)}25%{transform:translate(-50%,-50%) translate(365px,-230px) scaleX(-1)}50%{transform:translate(-50%,-50%) translate(230px,-120px) scaleX(-1)}75%{transform:translate(-50%,-50%) translate(80px,-20px) scaleX(-1)}}
-@keyframes service-route-three{0%,100%{transform:translate(-50%,-50%) translate(-20px,0)}30%{transform:translate(-50%,-50%) translate(-360px,-420px)}60%{transform:translate(-50%,-50%) translate(120px,-250px)}80%{transform:translate(-50%,-50%) translate(50px,-60px)}}
+@keyframes service-route-one{
+  0%,100%{transform:translate(-50%,-50%) translateX(-385px) scaleX(1)}
+  49.999%{transform:translate(-50%,-50%) translateX(385px) scaleX(1)}
+  50%{transform:translate(-50%,-50%) translateX(385px) scaleX(-1)}
+  99.999%{transform:translate(-50%,-50%) translateX(-385px) scaleX(-1)}
+}
+@keyframes service-route-two{
+  0%,100%{transform:translate(50%,-50%) translateY(-230px) rotate(-90deg)}
+  49.999%{transform:translate(50%,-50%) translateY(230px) rotate(-90deg)}
+  50%{transform:translate(50%,-50%) translateY(230px) rotate(90deg)}
+  99.999%{transform:translate(50%,-50%) translateY(-230px) rotate(90deg)}
+}
+@keyframes service-route-three{
+  0%,100%{transform:translate(-50%,-50%) translateY(230px) rotate(90deg)}
+  49.999%{transform:translate(-50%,-50%) translateY(-230px) rotate(90deg)}
+  50%{transform:translate(-50%,-50%) translateY(-230px) rotate(-90deg)}
+  99.999%{transform:translate(-50%,-50%) translateY(230px) rotate(-90deg)}
+}
 .airport-footnote{display:flex;justify-content:space-between;gap:16px;padding:12px 18px;color:var(--muted);font-size:var(--text-xs);background:var(--surface)}
 .airport-empty{padding:80px 24px;text-align:center;color:oklch(0.85 0.03 250)}
 /* Общие дедлайны */
@@ -102,6 +125,9 @@
   .deadline-card{grid-template-columns:76px minmax(0,1fr) 18px;gap:10px;padding:14px 12px}.deadline-title{font-size:14px}.deadline-owner{font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){
-  .service-vehicle{animation:none;will-change:auto}.service-vehicle.two{transform:translate(-50%,-50%) translate(250px,-120px)}.service-vehicle.three{transform:translate(-50%,-50%) translate(-250px,-120px)}
+  .service-vehicle,.service-vehicle.two,.service-vehicle.three{animation:none;will-change:auto}
+  .service-vehicle{transform:translate(-50%,-50%) translateX(-240px)}
+  .service-vehicle.two{transform:translate(50%,-50%) translateY(-150px) rotate(-90deg)}
+  .service-vehicle.three{transform:translate(-50%,-50%) translateY(150px) rotate(90deg)}
   .plane-svg,.tower-svg,.terminal,.deadline-card,.airport-tooltip,.tower-preview{transition:none}
 }
