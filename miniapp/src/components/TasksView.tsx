@@ -10,11 +10,11 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
-import { RefreshCw, Search, X } from 'lucide-react'
+import { Plus, RefreshCw, Search, X } from 'lucide-react'
 import { StatusColumn } from './StatusColumn'
 import { TaskCard } from './TaskCard'
 import { TaskEditForm } from './TaskEditForm'
-import { ApiError, loadTasks, updateTaskDetails, updateTaskStatus } from '../lib/api'
+import { ApiError, createTask, loadTasks, updateTaskDetails, updateTaskStatus } from '../lib/api'
 import { isOverdue, STATUSES } from '../types'
 import type { MiniUser, Task, TaskDepartment, TaskDetailsInput, TaskStatus } from '../types'
 
@@ -41,6 +41,7 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [creating, setCreating] = useState(false)
 
   const fetchTasks = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true)
@@ -67,10 +68,10 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
   }, [fetchTasks, refreshKey])
 
   useEffect(() => {
-    if (!editingTask) return
+    if (!editingTask && !creating) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     document.getElementById('task-editor')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
-  }, [editingTask])
+  }, [creating, editingTask])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -156,6 +157,26 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
     }
   }, [onUpdated])
 
+  const createDetails = useCallback(async (input: TaskDetailsInput) => {
+    setError('')
+    setNotice('')
+    const result = await createTask(input)
+    setTasks((current) => [result.task, ...current])
+    setQuery('')
+    setFilter('all')
+    setDept('all')
+    setCreating(false)
+    setNotice(`${result.task.id} · задача создана в общей базе`)
+    onUpdated(new Date())
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-task-edit="${result.task.id}"]`)?.focus())
+  }, [onUpdated])
+
+  const openCreator = () => {
+    setError('')
+    setNotice('')
+    setCreating(true)
+  }
+
   const openEditor = (task: Task) => {
     if (pendingIds.has(task.id) || task.kind === 'recurring') return
     setError('')
@@ -164,6 +185,11 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
   }
 
   const closeEditor = () => {
+    if (creating) {
+      setCreating(false)
+      requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-task-create]')?.focus())
+      return
+    }
     if (!editingTask) return
     const taskId = editingTask.id
     setEditingTask(null)
@@ -200,6 +226,28 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
           onCancel={closeEditor}
           onSave={(input) => saveDetails(editingTask, input)}
         />
+      )}
+      {creating && (
+        <TaskEditForm
+          key="new-task"
+          task={null}
+          departments={availableDepartments}
+          onCancel={closeEditor}
+          onSave={createDetails}
+        />
+      )}
+      {!creating && !editingTask && (
+        <button
+          type="button"
+          className="primary-button new-meeting-button new-task-button"
+          data-task-create
+          aria-controls="task-editor"
+          disabled={loading || availableDepartments.length === 0}
+          onClick={openCreator}
+        >
+          <Plus size={19} aria-hidden="true" />
+          Новая задача
+        </button>
       )}
 
       <section className="summary" aria-label="Сводка задач">

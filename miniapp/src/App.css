@@ -1134,6 +1134,11 @@ footer {
   transform: scale(0.97);
 }
 
+.new-task-button {
+  width: 100%;
+  margin-top: 20px;
+}
+
 .task-editor {
   max-width: 760px;
   padding: 20px 0 24px;
@@ -1190,6 +1195,10 @@ footer {
 }
 
 @media (min-width: 560px) {
+  .new-task-button {
+    width: auto;
+  }
+
   .task-editor-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -51,6 +51,13 @@ export function loadTasks() {
   return request<TasksResponse>('/tasks')
 }
 
+export function createTask(input: TaskDetailsInput) {
+  return request<{ task: Task }>('/tasks', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
 export function updateTaskStatus(task: Task, status: TaskStatus) {
   return request<{ task: Task }>(`/tasks/${encodeURIComponent(task.id)}`, {
     method: 'PUT',

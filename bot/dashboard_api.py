@@ -251,11 +251,11 @@ class TaskBoard:
         )
         return {"task": task}
 
-    def create(self, data):
+    def create(self, data, source="dashboard:kanban", actor_id=None):
         values = self._values(data)
         created = self.db.ops.create("task", {
             **values, "board": "dept", "confirmed": 1,
-        }, source="dashboard:kanban")
+        }, source=source, actor_id=actor_id)
         task = next(item for item in task_payloads(self.db) if item["id"] == created["id"])
         return {"task": task}
 
@@ -472,6 +472,9 @@ class DashboardAPIServer:
                     path = urlparse(self.path).path
                     if path == "/api/tasks":
                         result = api.create_task(self._body())
+                    elif path == "/api/mini/tasks":
+                        principal = self._mini_principal()
+                        result = api.create_mini_task(self._body(), principal["user_id"])
                     elif path == "/api/mini/meetings":
                         principal = self._mini_principal()
                         result = api.create_mini_meeting(self._body(), principal["user_id"])
@@ -556,6 +559,9 @@ class DashboardAPIServer:
 
     def create_task(self, data):
         return self.board.create(data)
+
+    def create_mini_task(self, data, actor_id):
+        return self.board.create(data, source="miniapp:kanban", actor_id=actor_id)
 
     def update_mini_task(self, task_id, data, actor_id):
         return self.board.update(

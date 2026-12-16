@@ -107,6 +107,26 @@ class MiniAppHttpTest(unittest.TestCase):
         self.assertEqual(payload["tasks"][0]["id"], self.task["id"])
         self.assertEqual(payload["departments"], [{"code": "event", "name": "Event"}])
 
+    def test_http_create_task_records_actor_and_read_back(self):
+        data = {
+            "title": "  Новая задача из Mini App  ", "dept": "event", "owner": " @ivan ",
+            "due": "2027-02-01", "kind": "project", "status": "review", "note": " Контекст ",
+        }
+        status, _ = self.request("/api/mini/tasks", "POST", data)
+        self.assertEqual(status, 401)
+        status, payload = self.request("/api/mini/tasks", "POST", data, init_data=signed_init_data())
+        self.assertEqual(status, 201)
+        created = payload["task"]
+        self.assertEqual(created["title"], "Новая задача из Mini App")
+        self.assertEqual(created["owner"], "@ivan")
+        self.assertEqual((created["kind"], created["status"], created["board"]), ("project", "review", "dept"))
+        history = self.db.ops.history("task", created["id"])[0]
+        self.assertEqual((history["source"], history["actor_id"]), ("miniapp:kanban", 42))
+        status, read_back = self.request("/api/mini/tasks", init_data=signed_init_data())
+        self.assertEqual(status, 200)
+        restored = next(item for item in read_back["tasks"] if item["id"] == created["id"])
+        self.assertEqual((restored["due"], restored["note"]), ("2027-02-01", "Контекст"))
+
     def test_http_update_records_miniapp_source_and_actor(self):
         status, payload = self.request(
             f"/api/mini/tasks/{self.task['id']}", "PUT", {"version": 1, "status": "doing"},

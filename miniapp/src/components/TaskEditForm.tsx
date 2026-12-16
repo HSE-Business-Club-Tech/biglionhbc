@@ -5,20 +5,20 @@ import { STATUSES } from '../types'
 import type { Task, TaskDepartment, TaskDetailsInput, TaskStatus } from '../types'
 
 interface TaskEditFormProps {
-  task: Task
+  task: Task | null
   departments: TaskDepartment[]
   onCancel: () => void
   onSave: (input: TaskDetailsInput) => Promise<void>
 }
 
 export function TaskEditForm({ task, departments, onCancel, onSave }: TaskEditFormProps) {
-  const [title, setTitle] = useState(task.title)
-  const [dept, setDept] = useState(task.dept || '')
-  const [owner, setOwner] = useState(task.owner || '')
-  const [due, setDue] = useState(task.due || '')
-  const [kind, setKind] = useState<'ops' | 'project'>(task.kind === 'project' ? 'project' : 'ops')
-  const [status, setStatus] = useState<TaskStatus>(task.status === 'cancelled' ? 'todo' : task.status)
-  const [note, setNote] = useState(task.note || '')
+  const [title, setTitle] = useState(task?.title || '')
+  const [dept, setDept] = useState(task?.dept || (departments.length === 1 ? departments[0].code : ''))
+  const [owner, setOwner] = useState(task?.owner || '')
+  const [due, setDue] = useState(task?.due || '')
+  const [kind, setKind] = useState<'ops' | 'project'>(task?.kind === 'project' ? 'project' : 'ops')
+  const [status, setStatus] = useState<TaskStatus>(!task || task.status === 'cancelled' ? 'todo' : task.status)
+  const [note, setNote] = useState(task?.note || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -46,10 +46,10 @@ export function TaskEditForm({ task, departments, onCancel, onSave }: TaskEditFo
         note: note.trim() || null,
       })
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
+      if (task && caught instanceof ApiError && caught.status === 409) {
         setError('Задача уже изменилась в другом интерфейсе. Ваш текст сохранён в форме; закройте её и откройте задачу ещё раз, чтобы начать с актуальной версии.')
       } else {
-        setError(caught instanceof Error ? caught.message : 'Не удалось сохранить изменения.')
+        setError(caught instanceof Error ? caught.message : task ? 'Не удалось сохранить изменения.' : 'Не удалось создать задачу.')
       }
     } finally {
       setSaving(false)
@@ -60,13 +60,13 @@ export function TaskEditForm({ task, departments, onCancel, onSave }: TaskEditFo
     <section className="task-editor" id="task-editor" aria-labelledby="task-editor-title">
       <div className="task-editor-heading">
         <div>
-          <h2 id="task-editor-title">Изменить задачу</h2>
-          <p>{task.id} · изменения появятся в боте и на дашборде</p>
+          <h2 id="task-editor-title">{task ? 'Изменить задачу' : 'Новая задача'}</h2>
+          <p>{task ? `${task.id} · изменения появятся в боте и на дашборде` : 'Сразу появится в общем канбане, у бота и на дашборде'}</p>
         </div>
         <button
           type="button"
           className="icon-button"
-          aria-label="Закрыть редактирование задачи"
+          aria-label={task ? 'Закрыть редактирование задачи' : 'Закрыть создание задачи'}
           disabled={saving}
           onClick={onCancel}
         >
@@ -84,6 +84,7 @@ export function TaskEditForm({ task, departments, onCancel, onSave }: TaskEditFo
               required
               maxLength={500}
               autoFocus
+              placeholder={task ? undefined : 'Что нужно сделать?'}
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
@@ -145,7 +146,7 @@ export function TaskEditForm({ task, departments, onCancel, onSave }: TaskEditFo
           <div className="task-editor-actions">
             <button type="button" className="secondary-button" disabled={saving} onClick={onCancel}>Отмена</button>
             <button type="submit" className="primary-button" disabled={saving}>
-              {saving ? 'Сохраняем…' : 'Сохранить изменения'}
+              {saving ? 'Сохраняем…' : task ? 'Сохранить изменения' : 'Создать задачу'}
             </button>
           </div>
         </fieldset>
