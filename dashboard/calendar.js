@@ -268,6 +268,7 @@
     renderFollowupPreview(meeting);
     feedback('meetingFeedback', '');
     if (!$('meetingDialog').open) $('meetingDialog').showModal();
+    $('meetingDialog').querySelector('.calendar-dialog-body').scrollTop = 0;
     requestAnimationFrame(() => $('meetingTitle').focus());
   }
 
@@ -291,6 +292,7 @@
     feedback('followupFeedback', '');
     if ($('meetingDialog').open) $('meetingDialog').close();
     $('followupDialog').showModal();
+    $('followupDialog').querySelector('.calendar-dialog-body').scrollTop = 0;
     requestAnimationFrame(() => $('followupSummary').focus());
   }
 
