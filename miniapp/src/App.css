@@ -280,7 +280,25 @@
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 2px 8px color-mix(in oklch, var(--text) 6%, transparent);
-  transition: opacity 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out;
+  transition: opacity 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
+}
+
+.task-card.is-editable {
+  cursor: pointer;
+}
+
+.task-card.is-editable:hover {
+  border-color: var(--primary);
+  box-shadow: 0 6px 18px color-mix(in oklch, var(--text) 10%, transparent);
+}
+
+.task-card.is-editable:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--primary) 30%, transparent);
+  outline-offset: 2px;
+}
+
+.task-card.is-pending {
+  cursor: wait;
 }
 
 .task-card.is-dragging {
@@ -1107,31 +1125,6 @@ footer {
 .task-card-actions .status-select {
   flex: 1 1 140px;
   min-width: 0;
-}
-
-.task-edit-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--primary);
-  font-size: 14px;
-  font-weight: 800;
-  transition: background 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out;
-}
-
-.task-edit-button:hover {
-  border-color: var(--primary);
-  background: var(--surface-muted);
-}
-
-.task-edit-button:active {
-  transform: scale(0.97);
 }
 
 .new-task-button {

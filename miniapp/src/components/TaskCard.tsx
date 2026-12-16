@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { CalendarDays, GripVertical, LoaderCircle, Pencil, UserRound } from 'lucide-react'
+import { CalendarDays, GripVertical, LoaderCircle, UserRound } from 'lucide-react'
 import { formatDue, isOverdue, STATUSES } from '../types'
 import type { Task, TaskStatus } from '../types'
 
@@ -20,14 +20,29 @@ export function TaskCard({ task, pending = false, overlay = false, onStatusChang
   const overdue = isOverdue(task)
   const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined
   const recurring = task.kind === 'recurring'
+  const editable = !overlay && !recurring
 
   return (
     <article
       ref={setNodeRef}
       style={style}
       data-task-id={task.id}
-      className={`task-card${isDragging ? ' is-dragging' : ''}${overlay ? ' is-overlay' : ''}${pending ? ' is-pending' : ''}`}
-      aria-label={`${task.id}. ${task.title}`}
+      className={`task-card${isDragging ? ' is-dragging' : ''}${overlay ? ' is-overlay' : ''}${pending ? ' is-pending' : ''}${editable ? ' is-editable' : ''}`}
+      aria-label={`${task.id}. ${task.title}${editable ? '. Нажмите Enter, чтобы изменить' : ''}`}
+      aria-keyshortcuts={editable ? 'Enter Space' : undefined}
+      aria-disabled={pending || recurring || undefined}
+      tabIndex={editable ? 0 : undefined}
+      title={recurring ? 'Регулярные циклы редактируются через бота' : editable ? 'Нажмите, чтобы изменить задачу' : undefined}
+      onClick={(event) => {
+        const target = event.target as HTMLElement
+        if (target.closest('button, select, input, textarea, a, .task-card-actions')) return
+        if (editable && !pending) onEdit?.(task)
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return
+        event.preventDefault()
+        if (editable && !pending) onEdit?.(task)
+      }}
     >
       <div className="task-card-top">
         <span className="task-id">{task.id}</span>
@@ -69,18 +84,6 @@ export function TaskCard({ task, pending = false, overlay = false, onStatusChang
               {STATUSES.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
             </select>
           </label>
-          <button
-            type="button"
-            className="task-edit-button"
-            data-task-edit={task.id}
-            aria-label={`Изменить задачу ${task.id}`}
-            title={recurring ? 'Регулярные циклы редактируются через бота' : 'Изменить задачу'}
-            disabled={pending || recurring}
-            onClick={() => onEdit?.(task)}
-          >
-            <Pencil size={16} aria-hidden="true" />
-            <span>Изменить</span>
-          </button>
         </div>
       )}
     </article>

@@ -168,7 +168,7 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
     setCreating(false)
     setNotice(`${result.task.id} · задача создана в общей базе`)
     onUpdated(new Date())
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-task-edit="${result.task.id}"]`)?.focus())
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-task-id="${result.task.id}"]`)?.focus())
   }, [onUpdated])
 
   const openCreator = () => {
@@ -193,7 +193,7 @@ export function TasksView({ user, refreshKey, onUser, onRefreshing, onUpdated }:
     if (!editingTask) return
     const taskId = editingTask.id
     setEditingTask(null)
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-task-edit="${taskId}"]`)?.focus())
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-task-id="${taskId}"]`)?.focus())
   }
 
   const onDragStart = (event: DragStartEvent) => {
