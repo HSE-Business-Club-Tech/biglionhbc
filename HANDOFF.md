@@ -384,6 +384,11 @@
       На изолированной SQLite в реальном Edge проверены обязательные поля, POST 201, чтение всех полей после записи
       и перезагрузки, отмена создания, регрессионное редактирование, ширины 375/1280 px без переполнения и маленьких
       touch targets. Ошибок JavaScript и HTTP нет; снимки формы и канбана визуально проверены, рабочие данные не менялись.
+      Функциональный коммит f916fba опубликован в main и на production. Перед обновлением создана согласованная
+      копия data/backups/club-pre-mini-create-20261216T141102Z.db; актуальный dashboard/data.js сохранён.
+      Все 3 контейнера running, RestartCount=0, integrity_check=ok, user_version=7. /api/health и /api/tasks
+      возвращают 200, /mini/ и новые JS/CSS-assets — 200, анонимные GET и POST /api/mini/tasks — 401.
+      Бот и планировщик запустились без ошибок; рабочие задачи production-проверками не создавались и не менялись.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
