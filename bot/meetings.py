@@ -89,7 +89,19 @@ class MeetingService:
 
     def _description(self, meeting):
         people = ", ".join(meeting.get("participants") or []) or "не указаны"
-        return f"Участники: {people}\nБизнес-клуб ВШЭ · Большой Лев\nID: {meeting['uid']}"
+        labels = {
+            "open": "Открытый ивент", "closed": "Закрытый ивент", "partner_event": "Партнёрский ивент",
+            "masterclass": "Мастер-класс", "leads": "Планёрка лидов", "team": "Общекомандная планёрка",
+            "admin": "Встреча с администрацией", "interview": "Собеседование",
+            "partner_call": "Партнёрский звонок", "trip": "Поездка", "one_on_one": "1-1",
+        }
+        kind = labels.get(meeting.get("kind") or "team", "Общекомандная планёрка")
+        comments = (meeting.get("comments") or "").strip()
+        return (
+            f"Тип: {kind}\nУчастники: {people}\n"
+            + (f"Комментарии: {comments}\n" if comments else "")
+            + f"Бизнес-клуб ВШЭ · Большой Лев\nID: {meeting['uid']}"
+        )
 
     def _people(self, handles):
         known, missing = [], []
@@ -180,17 +192,67 @@ class MeetingService:
         meeting = self.db.ops.require("meeting", meeting_id)
         return await self._setup_calendar_and_invitations(meeting, actor_id, source, resend=False)
 
+    async def update(
+        self, meeting_id, data, expected_version, actor_id=None, source="dashboard:calendar",
+    ):
+        """Обновить встречу, CalDAV и приглашения как единый рабочий объект."""
+        meeting = self.db.ops.require("meeting", meeting_id)
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 1:
+            raise ValidationError("Укажите актуальную версию встречи.")
+        if expected_version != meeting["version"]:
+            # Не меняем внешний календарь, если форма уже устарела.
+            raise ConflictError("meeting", meeting_id, meeting)
+        if meeting.get("status") == "cancelled":
+            raise ValidationError("Отменённую встречу нельзя редактировать.")
+        allowed = {"title", "start", "end", "kind", "comments", "participants", "delivery_chat_ids"}
+        if not isinstance(data, dict) or set(data) - allowed:
+            raise ValidationError("Некорректные поля встречи.")
+        changes = dict(data)
+        for field in ("start", "end"):
+            if field not in changes:
+                continue
+            value = datetime.fromisoformat(changes[field])
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=self.tz)
+            changes[field] = value.astimezone(self.tz).isoformat(timespec="minutes")
+        candidate = {**meeting, **changes}
+        start = datetime.fromisoformat(candidate["start"])
+        end = datetime.fromisoformat(candidate["end"])
+        if end <= start:
+            raise ValidationError("Окончание встречи должно быть позже начала.")
+        if end - start > timedelta(days=7):
+            raise ValidationError("Встреча не может длиться больше 7 суток.")
+
+        schedule_changed = any(candidate.get(field) != meeting.get(field) for field in ("start", "end"))
+        delivery_changed = any(
+            candidate.get(field) != meeting.get(field) for field in ("title", "start", "end", "participants")
+        )
+        if schedule_changed:
+            changes.update(status="planned", closure_state="neutral", followup_reminded_at=None)
+
+        if self.calendar.enabled and meeting.get("calendar_event_id"):
+            event_id, url = await self.calendar.update(
+                meeting["calendar_event_id"], meeting["uid"], candidate["title"],
+                candidate["start"], candidate["end"], self._description(candidate),
+            )
+            changes.update(calendar_event_id=event_id, calendar_url=url, calendar_error=None)
+
+        updated = self.db.ops.update(
+            "meeting", meeting_id, changes, actor_id=actor_id, source=source,
+            expected_version=expected_version,
+        )
+        if delivery_changed or not updated.get("calendar_event_id"):
+            return await self._setup_calendar_and_invitations(
+                updated, actor_id, source, resend=delivery_changed,
+            )
+        return updated
+
     async def reschedule(self, meeting_id, start, end, actor_id=None):
         meeting = self.db.ops.require("meeting", meeting_id)
-        if self.calendar.enabled and meeting.get("calendar_event_id"):
-            await self.calendar.update(
-                meeting["calendar_event_id"], meeting["uid"], meeting["title"], start, end, self._description(meeting),
-            )
-        updated = self.db.ops.update("meeting", meeting_id, {
-            "start": start, "end": end, "status": "planned", "closure_state": "neutral",
-            "followup_reminded_at": None, "calendar_error": None,
-        }, actor_id=actor_id, source="command:meeting", expected_version=meeting["version"])
-        return await self._setup_calendar_and_invitations(updated, actor_id, "command:meeting", resend=True)
+        return await self.update(
+            meeting_id, {"start": start, "end": end}, meeting["version"],
+            actor_id=actor_id, source="command:meeting",
+        )
 
     async def cancel(self, meeting_id, actor_id=None):
         meeting = self.db.ops.require("meeting", meeting_id)

@@ -308,6 +308,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 </style>
 <link rel="stylesheet" href="/airport.css">
 <link rel="stylesheet" href="/team.css">
+<link rel="stylesheet" href="/calendar.css">
 </head>
 <body>
 <header class="top">
@@ -324,7 +325,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     <a href="#overview" data-v="overview">Обзор</a>
     <a href="#board" data-v="board">Направления</a>
     <a href="#heads" data-v="heads">Руководство</a>
-    <a href="#events" data-v="events">Мероприятия</a>
+    <a href="#events" data-v="events">Календарь</a>
     <a href="#depts" data-v="depts">Департаменты</a>
     <a href="#team" data-v="team">Команда</a>
     <a href="#users" data-v="users">Пользователи</a>
@@ -404,24 +405,73 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     </section>
   </div>
 
-  <!-- МЕРОПРИЯТИЯ -->
+  <!-- КАЛЕНДАРЬ -->
   <div class="view" id="v-events">
     <section>
-      <div class="sh"><h2>Календарь мероприятий</h2><span class="hint" id="evHint"></span></div>
-      <div class="card pad">
-        <div class="calhd"><button class="ib" id="calPrev" aria-label="Предыдущий месяц">‹</button><h3 id="calTitle"></h3><button class="ib" id="calNext" aria-label="Следующий месяц">›</button><span class="hint" id="calNote" style="color:var(--muted);font-size:var(--text-xs)"></span></div>
-        <div class="cal" id="cal"></div>
-        <div class="legend"><span><span class="tag ev">мероприятие</span></span><span>— срок задачи подготовки</span><span>Даты встреч команды — в Яндекс Календаре</span></div>
+      <div class="calendar-hero">
+        <div><div class="calendar-kicker">Единое расписание</div><h2>Календарь Клуба</h2><p>Встречи, ивенты и стратегические мероприятия в одном календаре. Изменения сохраняются в общей базе и синхронизируются с Яндекс Календарём.</p></div>
+        <div class="calendar-hero-actions"><button class="btn secondary" type="button" id="calendarRefresh">Обновить</button><button class="btn primary" type="button" id="calendarAdd" disabled>+ Добавить встречу</button></div>
+      </div>
+      <div class="form-feedback" id="calendarFeedback" role="status" aria-live="polite"></div>
+      <div class="card pad calendar-month-card">
+        <div class="calhd"><button class="ib" id="calPrev" type="button" aria-label="Предыдущий месяц">‹</button><h3 id="calTitle"></h3><button class="ib" id="calNext" type="button" aria-label="Следующий месяц">›</button><button class="btn secondary calendar-today" type="button" id="calToday">Сегодня</button><span class="hint" id="calNote"></span></div>
+        <div class="calendar-scroll"><div class="cal" id="cal"></div></div>
+        <div class="calendar-agenda" id="calendarAgenda"></div>
+        <div class="legend"><span><span class="tag ev">стратегическое мероприятие</span></span><span><span class="calendar-legend-meeting"></span>встреча — нажмите, чтобы открыть</span><span>— срок задачи подготовки</span></div>
       </div>
     </section>
     <section>
-      <div class="sh"><h2>Все мероприятия года</h2><span class="hint">Готовность = закрытые задачи подготовки</span></div>
+      <div class="sh"><div><h2>Прошедшие встречи</h2><span class="hint">От новых к старым · данные основного календаря</span></div><span class="hint" id="calendarArchiveHint"></span></div>
+      <div class="calendar-archives">
+        <article class="card calendar-archive"><div class="calendar-archive-head"><h3>Планёрки лидов</h3><span class="tag num" id="leadsArchiveCount">0</span></div><div id="leadsArchive"></div></article>
+        <article class="card calendar-archive"><div class="calendar-archive-head"><h3>Встречи с администрацией</h3><span class="tag num" id="adminArchiveCount">0</span></div><div id="adminArchive"></div></article>
+      </div>
+    </section>
+    <section>
+      <div class="sh"><h2>Стратегические мероприятия года</h2><span class="hint" id="evHint"></span></div>
       <div class="evl" id="evList"></div>
       <details class="card tpl"><summary>Шаблоны подготовки и напоминания</summary>
         <div class="pad" style="padding-top:0;color:var(--muted);font-size:var(--text-xs)">Когда у мероприятия появляется дата (из чата или командой <span class="cmd">/event date E2 18.12</span>), бот создаёт задачи подготовки по шаблону типа и ставит их в направления. При переносе даты сроки сдвигаются. О мероприятии бот напоминает в чат руководителей за <span id="evMarks"></span> дней, с готовностью и ближайшими шагами. Шаблоны — черновик, правятся в <span class="cmd">bot/seed.json</span>.</div>
         <div class="tplg" id="tpls"></div>
       </details>
     </section>
+    <dialog class="calendar-dialog" id="meetingDialog" aria-labelledby="meetingDialogTitle">
+      <form id="meetingForm" autocomplete="off">
+        <div class="calendar-dialog-head"><div><h3 id="meetingDialogTitle">Новая встреча</h3><p id="meetingDialogMeta"></p></div><button class="btn secondary icon" type="button" id="meetingClose" aria-label="Закрыть карточку">×</button></div>
+        <div class="calendar-dialog-body">
+          <input type="hidden" id="meetingVersion">
+          <div class="form-feedback" id="meetingFeedback" role="status" aria-live="polite"></div>
+          <div class="form-grid">
+            <label class="field full"><span>Название *</span><input id="meetingTitle" maxlength="200" required placeholder="Например, планёрка лидов"></label>
+            <label class="field full"><span>Тип события *</span><select id="meetingKind" required></select></label>
+            <label class="field"><span>Начало *</span><input id="meetingStart" type="datetime-local" required></label>
+            <label class="field"><span>Окончание *</span><input id="meetingEnd" type="datetime-local" required></label>
+            <label class="field full"><span>Участники</span><input id="meetingParticipants" list="calendarPeople" placeholder="@username, @username"><small>Telegram-ники через запятую или пробел. Приглашения отправляются на email из справочника.</small></label>
+            <datalist id="calendarPeople"></datalist>
+            <label class="field full"><span>Комментарии</span><textarea id="meetingComments" maxlength="10000" placeholder="Повестка, ссылка на документ, место или важный контекст"></textarea></label>
+          </div>
+          <div class="calendar-delivery" id="meetingDelivery"></div>
+          <div class="calendar-followup-preview" id="meetingFollowupPreview" hidden></div>
+          <div class="form-actions"><button class="btn primary" type="submit" id="meetingSave">Создать встречу</button><button class="btn secondary" type="button" id="meetingFollowup" hidden>Фоллоу-ап</button><button class="btn secondary" type="button" id="meetingCancel">Отмена</button></div>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="calendar-dialog" id="followupDialog" aria-labelledby="followupDialogTitle">
+      <form id="followupForm" autocomplete="off">
+        <div class="calendar-dialog-head"><div><h3 id="followupDialogTitle">Фоллоу-ап встречи</h3><p id="followupMeetingTitle"></p></div><button class="btn secondary icon" type="button" id="followupClose" aria-label="Закрыть фоллоу-ап">×</button></div>
+        <div class="calendar-dialog-body">
+          <div class="form-feedback" id="followupFeedback" role="status" aria-live="polite"></div>
+          <div class="form-grid">
+            <label class="field full"><span>Итоги встречи *</span><textarea id="followupSummary" class="calendar-summary" maxlength="20000" required placeholder="Что обсудили и к какому результату пришли"></textarea></label>
+            <label class="field full"><span>Решения</span><textarea id="followupDecisions" placeholder="Каждое решение с новой строки"></textarea></label>
+            <label class="field full"><span>Поручения</span><textarea id="followupTasks" placeholder="Каждое поручение с новой строки"></textarea></label>
+            <label class="field full"><span>Состояние</span><select id="followupState"><option value="draft">Черновик</option><option value="ready">Готов к доставке</option></select></label>
+          </div>
+          <p class="calendar-form-note">Сохранение не создаёт задачи автоматически и не отправляет сообщения. Готовый фоллоу-ап попадёт в общий процесс доставки бота.</p>
+          <div class="form-actions"><button class="btn primary" type="submit" id="followupSave">Сохранить фоллоу-ап</button><button class="btn secondary" type="button" id="followupCancel">Назад к встрече</button></div>
+        </div>
+      </form>
+    </dialog>
   </div>
 
   <!-- ДЕПАРТАМЕНТЫ -->
@@ -597,6 +647,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <script src="data.js"></script>
 <script src="users.js"></script>
 <script src="team.js"></script>
+<script src="/calendar.js"></script>
 <script>
 (function(){
   const D = window.CLUB_DATA;
@@ -1085,28 +1136,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   const evs = D.events.slice().sort(evSort);
   $('evList').innerHTML = evs.map(evCard).join('') + (D.open_events_target ? `<div class="notice" style="margin:0"><div><b>8 открытых мероприятий.</b> ${esc(D.open_events_target.note)}. Добавить: <span class="cmd">/event add Название 20.12 open</span>, или бот запишет из чата.</div></div>` : '');
   $('tpls').innerHTML = Object.entries(D.event_templates||{}).map(([k,steps]) => `<div><h4>${EVK[k]||k}</h4><ol>${steps.map(s => `<li><span class="num">${s.offset>0?'+':''}${s.offset} дн.</span> · ${esc(s.title)} · ${esc(dept[s.dept]?.name||s.dept)}</li>`).join('')}</ol></div>`).join('');
-
-  function stepName(t){ const e = evById[t.event_id]; let x = t.title; if (e && x.startsWith(e.title+': ')) x = x.slice(e.title.length+2); return x.charAt(0).toUpperCase()+x.slice(1); }
-  let calM = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1);
-  function renderCal(){
-    const y = calM.getFullYear(), m = calM.getMonth();
-    $('calTitle').textContent = fmtM.format(calM).replace(' г.','');
-    const mk = y+'-'+String(m+1).padStart(2,'0');
-    const vague = D.events.filter(e => !e.date && e.month === mk);
-    $('calNote').textContent = vague.length ? 'В этом месяце без точной даты: ' + vague.map(e=>e.title).join(', ') : '';
-    const first = (new Date(y,m,1).getDay()+6)%7, n = new Date(y,m+1,0).getDate();
-    let h = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="dh">${d}</div>`).join('');
-    const cells = Math.ceil((first+n)/7)*7;
-    for (let i=0;i<cells;i++){
-      const dd = new Date(y,m,i-first+1), iso = dd.getFullYear()+'-'+String(dd.getMonth()+1).padStart(2,'0')+'-'+String(dd.getDate()).padStart(2,'0');
-      const ev = D.events.filter(e => e.date === iso), pr = D.tasks.filter(t => t.event_id && t.due === iso && evById[t.event_id]?.date);
-      h += `<div class="dc ${dd.getMonth()!==m?'out':''} ${iso===ISO_TODAY?'today':''}"><span class="n num">${dd.getDate()}</span>${ev.map(e=>`<span class="e">${esc(e.title)}</span>`).join('')}${pr.slice(0,3).map(t=>`<span class="p ${isOver(t)?'over':''}" title="${esc(t.title)}">${esc(stepName(t))}</span>`).join('')}${pr.length>3?`<span class="p">ещё ${pr.length-3}</span>`:''}</div>`;
-    }
-    $('cal').innerHTML = h;
-  }
-  $('calPrev').onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth()-1, 1); renderCal(); };
-  $('calNext').onclick = () => { calM = new Date(calM.getFullYear(), calM.getMonth()+1, 1); renderCal(); };
-  renderCal();
 
   /* ---------- департаменты ---------- */
   const arts = D.artifacts || [];

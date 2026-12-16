@@ -58,6 +58,10 @@ class EntitySpec:
 
 
 TASK_STATUSES = ("backlog", "todo", "doing", "review", "done", "cancelled")
+MEETING_KINDS = (
+    "open", "closed", "partner_event", "masterclass", "leads", "team", "admin",
+    "interview", "partner_call", "trip", "one_on_one",
+)
 
 ENTITIES: dict[str, EntitySpec] = {
     "direction": EntitySpec(
@@ -119,15 +123,17 @@ ENTITIES: dict[str, EntitySpec] = {
     ),
     "meeting": EntitySpec(
         table="meetings", id_field="uid", prefix="M", sequence_key="meeting_seq", fields=(
-            "title", "start", "end", "chat_id", "participants", "calendar_event_id", "calendar_url", "dept",
-            "project_id", "status", "closure_state", "invitations", "delivery_chat_ids", "followup_reminded_at",
-            "calendar_error", "created_by", "updated_by",
+            "title", "start", "end", "kind", "comments", "chat_id", "participants",
+            "calendar_event_id", "calendar_url", "dept", "project_id", "status", "closure_state",
+            "invitations", "delivery_chat_ids", "followup_reminded_at", "calendar_error", "created_by", "updated_by",
         ),
         required=("title",), defaults={
-            "participants": [], "status": "planned", "closure_state": "neutral", "invitations": [], "delivery_chat_ids": [],
+            "kind": "team", "participants": [], "status": "planned", "closure_state": "neutral",
+            "invitations": [], "delivery_chat_ids": [],
         },
         json_fields=("participants", "invitations", "delivery_chat_ids"), choices={
-            "status": ("planned", "done", "cancelled"), "closure_state": ("neutral", "yellow", "green", "red"),
+            "kind": MEETING_KINDS, "status": ("planned", "done", "cancelled"),
+            "closure_state": ("neutral", "yellow", "green", "red"),
         },
         order_by="start",
     ),

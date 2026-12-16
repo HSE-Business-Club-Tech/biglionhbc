@@ -297,6 +297,7 @@ COLUMN_MIGRATIONS = {
     },
     "meetings": {
         "uid": "TEXT", "dept": "TEXT", "project_id": "TEXT", "status": "TEXT DEFAULT 'planned'",
+        "kind": "TEXT NOT NULL DEFAULT 'team'", "comments": "TEXT",
         "closure_state": "TEXT DEFAULT 'neutral'", "invitations": "TEXT DEFAULT '[]'",
         "delivery_chat_ids": "TEXT DEFAULT '[]'", "followup_reminded_at": "TEXT", "calendar_error": "TEXT",
         "created_by": "INTEGER", "updated_by": "INTEGER",
@@ -336,6 +337,7 @@ class DB:
         self.ops = Operations(self)
 
     def _migrate(self):
+        previous_version = self.c.execute("PRAGMA user_version").fetchone()[0]
         for table, columns in COLUMN_MIGRATIONS.items():
             existing = {r["name"] for r in self.c.execute(f"PRAGMA table_info({table})")}
             for name, declaration in columns.items():
@@ -351,7 +353,16 @@ class DB:
         self.c.execute("UPDATE artifacts SET created_at=added_at WHERE created_at IS NULL")
         self.c.execute("UPDATE tasks SET updated_at=created_at WHERE updated_at IS NULL")
         self.c.execute("UPDATE events SET updated_at=created_at WHERE updated_at IS NULL")
-        self.c.execute("PRAGMA user_version=8")
+        if previous_version < 9:
+            # SQLite lower() не обрабатывает кириллицу, поэтому нормализуем названия в Python.
+            # Тип существующей записи определяем только один раз, не перезаписывая ручные правки.
+            for row in self.c.execute("SELECT uid,title FROM meetings").fetchall():
+                title = (row["title"] or "").casefold().replace("ё", "е")
+                kind = "admin" if "администрац" in title else (
+                    "leads" if "планерк" in title and "лид" in title else "team"
+                )
+                self.c.execute("UPDATE meetings SET kind=? WHERE uid=?", (kind, row["uid"]))
+        self.c.execute("PRAGMA user_version=9")
         self.c.commit()
 
     @contextmanager

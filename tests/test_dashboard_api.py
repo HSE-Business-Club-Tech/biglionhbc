@@ -85,7 +85,7 @@ class DirectoryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.ops.get("meeting", other["uid"])["version"], 1)
 
     def test_schema_and_manual_member_creation(self):
-        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 8)
+        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 9)
         result = self.directory.create_user({
             "name": "  Новый участник  ", "username": "@New_Member", "dept": "event",
             "position": "Координатор", "email": "NEW@EXAMPLE.RU", "phone": "+7 (900) 123-45-67",

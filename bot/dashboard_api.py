@@ -475,6 +475,104 @@ class MiniMeetings:
         }
 
 
+CALENDAR_KIND_LABELS = {
+    "open": "Открытый ивент",
+    "closed": "Закрытый ивент",
+    "partner_event": "Партнёрский ивент",
+    "masterclass": "Мастер-класс",
+    "leads": "Планёрка лидов",
+    "team": "Общекомандная планёрка",
+    "admin": "Встреча с администрацией",
+    "interview": "Собеседование",
+    "partner_call": "Партнёрский звонок",
+    "trip": "Поездка",
+    "one_on_one": "1-1",
+}
+
+
+class DashboardCalendar:
+    """Единый живой календарь дашборда поверх встреч, CalDAV и фоллоу-апов."""
+
+    editable_fields = {"title", "start", "end", "kind", "participants", "comments", "delivery_chat_ids"}
+
+    def __init__(self, db: DB, mini: MiniMeetings):
+        self.db = db
+        self.mini = mini
+        self.meeting_service = mini.meeting_service
+
+    def payload(self):
+        return {
+            **self.mini.payload(),
+            "kinds": [{"id": kind, "label": label} for kind, label in CALENDAR_KIND_LABELS.items()],
+        }
+
+    def _values(self, data):
+        if not isinstance(data, dict) or set(data) != self.editable_fields:
+            raise ValidationError("Передайте название, тип, даты, участников, комментарии и чаты доставки.")
+        title = data.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
+            raise ValidationError("Название встречи должно содержать от 1 до 200 символов.")
+        kind = data.get("kind")
+        if kind not in CALENDAR_KIND_LABELS:
+            raise ValidationError("Выберите один из поддержанных типов встречи.")
+        comments = data.get("comments")
+        if comments is not None and (not isinstance(comments, str) or len(comments.strip()) > 10000):
+            raise ValidationError("Комментарии должны быть строкой не длиннее 10000 символов.")
+        start = self.mini._meeting_datetime(data.get("start"), "начало")
+        end = self.mini._meeting_datetime(data.get("end"), "окончание")
+        if end <= start:
+            raise ValidationError("Окончание встречи должно быть позже начала.")
+        if end - start > timedelta(days=7):
+            raise ValidationError("Встреча не может длиться больше 7 суток.")
+        return {
+            "title": title.strip(), "kind": kind,
+            "start": start.isoformat(timespec="minutes"), "end": end.isoformat(timespec="minutes"),
+            "participants": self.mini._participants(data.get("participants")),
+            "comments": comments.strip() if isinstance(comments, str) and comments.strip() else None,
+            "delivery_chat_ids": self.mini._delivery_chat_ids(data.get("delivery_chat_ids")),
+        }
+
+    async def create(self, data, actor_id=None):
+        created = await self.meeting_service.create(
+            self._values(data), actor_id=actor_id, source="dashboard:calendar",
+        )
+        return {"meeting": self.mini._payload(created)}
+
+    async def update(self, meeting_id, data, actor_id=None):
+        if not isinstance(data, dict) or set(data) != self.editable_fields | {"version"}:
+            raise ValidationError("Передайте актуальную версию и все редактируемые поля встречи.")
+        version = data.get("version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию встречи.")
+        updated = await self.meeting_service.update(
+            meeting_id, self._values({key: data[key] for key in self.editable_fields}), version,
+            actor_id=actor_id, source="dashboard:calendar",
+        )
+        return {"meeting": self.mini._payload(updated)}
+
+    def save_followup(self, meeting_id, data, actor_id=None):
+        fields = {"version", "summary", "decisions", "tasks", "state"}
+        if not isinstance(data, dict) or set(data) != fields:
+            raise ValidationError("Передайте версию, итоги, решения, поручения и состояние фоллоу-апа.")
+        summary = data.get("summary")
+        if not isinstance(summary, str) or not summary.strip() or len(summary.strip()) > 20000:
+            raise ValidationError("Итоги должны содержать от 1 до 20000 символов.")
+        followup = self.meeting_service.save_followup(
+            meeting_id,
+            summary=summary,
+            decisions=self.mini._items(data.get("decisions"), "decisions"),
+            tasks=self.mini._items(data.get("tasks"), "tasks"),
+            state=data.get("state"),
+            expected_version=data.get("version"),
+            actor_id=actor_id,
+            source="dashboard:followup",
+        )
+        return {
+            "meeting": self.mini._payload(self.db.ops.require("meeting", meeting_id)),
+            "followup": followup,
+        }
+
+
 class DashboardAPIServer:
     def __init__(
         self, db, meeting_service, host="127.0.0.1", port=8081, directory=None, board=None,
@@ -483,6 +581,7 @@ class DashboardAPIServer:
         self.directory = directory or UserDirectory(db, meeting_service)
         self.board = board or TaskBoard(db)
         self.meetings = MiniMeetings(db, meeting_service)
+        self.calendar = DashboardCalendar(db, self.meetings)
         self.mini_auth = mini_auth
         api = self
 
@@ -530,6 +629,8 @@ class DashboardAPIServer:
                         return self._json(200, {**api.meetings_payload(), "user": user})
                     if parsed.path == "/api/tasks":
                         return self._json(200, api.task_payload())
+                    if parsed.path == "/api/calendar":
+                        return self._json(200, api.calendar_payload())
                     if parsed.path == "/api/users":
                         search = parse_qs(parsed.query).get("search", [""])[0]
                         return self._json(200, api.payload(search))
@@ -547,6 +648,8 @@ class DashboardAPIServer:
                     path = urlparse(self.path).path
                     if path == "/api/tasks":
                         result = api.create_task(self._body())
+                    elif path == "/api/calendar":
+                        result = api.create_calendar_meeting(self._body())
                     elif path == "/api/users":
                         result = api.create_user(self._body())
                     elif path == "/api/mini/tasks":
@@ -577,10 +680,16 @@ class DashboardAPIServer:
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
                     path = urlparse(self.path).path
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
+                    calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
+                    calendar_followup_match = re.fullmatch(r"/api/calendar/(M\d+)/followup", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
                     user_match = re.fullmatch(r"/api/users/(-?\d+)", path)
-                    if mini_task_match:
+                    if calendar_followup_match:
+                        result = api.update_calendar_followup(calendar_followup_match.group(1), self._body())
+                    elif calendar_match:
+                        result = api.update_calendar_meeting(calendar_match.group(1), self._body())
+                    elif mini_task_match:
                         principal = self._mini_principal()
                         result = api.update_mini_task(
                             mini_task_match.group(1), self._body(), principal["user_id"],
@@ -656,6 +765,18 @@ class DashboardAPIServer:
 
     def update_mini_followup(self, meeting_id, data, actor_id):
         return self.meetings.save_followup(meeting_id, data, actor_id)
+
+    def calendar_payload(self):
+        return self.calendar.payload()
+
+    def create_calendar_meeting(self, data):
+        return asyncio.run(self.calendar.create(data))
+
+    def update_calendar_meeting(self, meeting_id, data):
+        return asyncio.run(self.calendar.update(meeting_id, data))
+
+    def update_calendar_followup(self, meeting_id, data):
+        return self.calendar.save_followup(meeting_id, data)
 
     def start(self):
         if self.thread and self.thread.is_alive():
