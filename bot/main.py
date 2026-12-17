@@ -311,17 +311,31 @@ async def process_batches(ctx: ContextTypes.DEFAULT_TYPE):
             continue
         new = db.q("SELECT * FROM messages WHERE chat_id=? AND processed=0 ORDER BY message_id LIMIT 80", cid)
         ctx_msgs = db.q("SELECT * FROM (SELECT * FROM messages WHERE chat_id=? AND processed=1 ORDER BY message_id DESC LIMIT 20) ORDER BY message_id", cid)
-        lines = [f'{r["message_id"]} | {author(r["user_id"])} | {r["text"]}' for r in ctx_msgs]
-        lines.append("--- НОВЫЕ ---")
-        lines += [f'{r["message_id"]} | {author(r["user_id"])} | {r["text"]}' for r in new]
         if info["kind"] == "heads":
             open_t = db.open_tasks(board="heads") + db.open_tasks()[:30]
         else:
             open_t = db.open_tasks(info.get("dept")) if info.get("dept") else db.open_tasks()
         try:
-            items = await llm.extract(chat_title=info.get("title"), chat_kind=info["kind"], dept=DEPTS.get(info.get("dept")),
-                                      depts=depts_str(), people=people_str(), projects=projects_str(), events=events_str(),
-                                      open_tasks=tasks_str(open_t[:60]), messages="\n".join(lines))
+            items = []
+            regular = []
+            for row in new:
+                if re.match(r"^\s*#followup(?:\s|$)", row["text"] or "", re.IGNORECASE):
+                    result = await analyze_transcript(row["text"])
+                    for item in result.get("items", []):
+                        if not item.get("evidence"):
+                            item["evidence"] = [row["message_id"]]
+                        items.append(item)
+                else:
+                    regular.append(row)
+            if regular:
+                lines = [f'{r["message_id"]} | {author(r["user_id"])} | {r["text"]}' for r in ctx_msgs]
+                lines.append("--- НОВЫЕ ---")
+                lines += [f'{r["message_id"]} | {author(r["user_id"])} | {r["text"]}' for r in regular]
+                items.extend(await llm.extract(
+                    chat_title=info.get("title"), chat_kind=info["kind"], dept=DEPTS.get(info.get("dept")),
+                    depts=depts_str(), people=people_str(), projects=projects_str(), events=events_str(),
+                    open_tasks=tasks_str(open_t[:60]), messages="\n".join(lines),
+                ))
         except Exception as e:
             log.exception("extract failed: %s", e)
             continue
@@ -539,8 +553,8 @@ def set_event_date(eid, new_date, actor_id=None, source="command", extra=None):
 
 
 # ---------- голосовые и планёрка ----------
-def transcript_parts(text: str, limit=50000):
-    """Делит длинную расшифровку по абзацам/предложениям без потери содержимого."""
+def transcript_parts(text: str, limit=1800):
+    """Делит расшифровку на части, чтобы JSON с поручениями не обрезался по лимиту токенов."""
     parts = []
     remaining = text.strip()
     while len(remaining) > limit:

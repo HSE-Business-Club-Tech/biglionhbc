@@ -1,5 +1,6 @@
 """Распознавание поручений, встреч, решений и смены статусов через LLM (OpenAI-совместимый API)."""
 import json
+import logging
 from datetime import datetime
 
 from openai import AsyncOpenAI
@@ -144,9 +145,14 @@ class LLM:
             response_format={"type": "json_object"},
             messages=[{"role": "user", "content": prompt}],
         )
+        content = r.choices[0].message.content
         try:
-            return json.loads(r.choices[0].message.content)
+            return json.loads(content)
         except Exception:
+            logging.getLogger(__name__).warning(
+                "LLM returned invalid JSON: finish_reason=%s, chars=%d",
+                getattr(r.choices[0], "finish_reason", None), len(content or ""),
+            )
             return {"items": []}
 
     @staticmethod

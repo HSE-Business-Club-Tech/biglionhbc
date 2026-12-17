@@ -856,11 +856,47 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(plain_text, dashboard_url)
                 self.assertNotIn("reply_markup", plain_kwargs)
 
+    async def test_followup_batch_uses_planerka_analysis_and_keeps_evidence(self):
+        chat_id = -987654
+        message_id = 46001
+        text = "#followup 15.12 | Планёрка лидов\n• Выполнить отдельное поручение"
+        self.main.db.x("UPDATE messages SET processed=1 WHERE processed=0")
+        self.main.db.ops.create("chat", {"chat_id": chat_id, "title": "Тест фоллоу-апа", "kind": "heads"})
+        self.main.db.x(
+            "INSERT INTO messages (chat_id,message_id,user_id,ts,text,processed) VALUES (?,?,?,?,?,0)",
+            chat_id, message_id, 1, "2026-12-17T20:54:41+03:00", text,
+        )
+        analysis = {"summary": [], "items": [{
+            "type": "task", "title": "Поручение из автоматического фоллоу-апа", "dept": "event",
+            "board": "dept", "confidence": 0.95,
+        }]}
+        with patch.object(self.main, "analyze_transcript", new=AsyncMock(return_value=analysis)) as analyze, \
+             patch.object(self.main.llm, "extract", new=AsyncMock()) as regular_extract, \
+             patch.object(self.main, "refresh_dashboard", new=AsyncMock()) as refresh:
+            await self.main.process_batches(SimpleNamespace())
+        analyze.assert_awaited_once_with(text)
+        regular_extract.assert_not_awaited()
+        refresh.assert_awaited_once()
+        task = self.main.db.one("SELECT * FROM tasks WHERE title=?", "Поручение из автоматического фоллоу-апа")
+        self.assertEqual(task["board"], "dept")
+        self.assertEqual(task["source"], "chat")
+        self.assertEqual(task["message_id"], message_id)
+        self.assertEqual(self.main.db.one(
+            "SELECT processed FROM messages WHERE chat_id=? AND message_id=?", chat_id, message_id,
+        )["processed"], 1)
+
     def test_transcript_parts_preserve_all_words(self):
         text = "Первый фрагмент. Второй фрагмент. Третий фрагмент. " * 500
         parts = self.main.transcript_parts(text, limit=1000)
         self.assertGreater(len(parts), 1)
         self.assertTrue(all(len(part) <= 1000 for part in parts))
+        self.assertEqual(" ".join(" ".join(parts).split()), " ".join(text.split()))
+
+    def test_transcript_parts_default_limit_prevents_large_json_answers(self):
+        text = "#followup | Планёрка\n" + "".join(f"• Выполнить поручение номер {i}\n" for i in range(100))
+        parts = self.main.transcript_parts(text)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(len(part) <= 1800 for part in parts))
         self.assertEqual(" ".join(" ".join(parts).split()), " ".join(text.split()))
 
 
