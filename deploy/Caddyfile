@@ -21,8 +21,28 @@ biglion.51.250.38.139.sslip.io {
 		file_server
 	}
 
-	# Не публикуем старый дашборд, /api/tasks, /api/users и другие пути.
+	# На домене Mini App остаются только /mini/ и /api/mini/.
 	handle {
 		respond "Not found" 404
+	}
+}
+
+# Полный дашборд доступен только по HTTPS и после HTTP Basic-аутентификации.
+# Хеш пароля задаётся локально на VPS в compose.override.yaml и не попадает в git.
+dashboard.biglion.51.250.38.139.sslip.io {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	basic_auth {
+		biglion {$DASHBOARD_AUTH_HASH}
+	}
+
+	reverse_proxy dashboard:80 {
+		header_up Host {host}
 	}
 }
