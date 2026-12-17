@@ -2,13 +2,13 @@
 .booking-section .sh .btn{flex:0 0 auto}
 .booking-summary{margin:0 0 12px;color:var(--muted);font-size:var(--text-xs)}
 .booking-list{overflow:hidden}
-.booking-row{display:grid;grid-template-columns:170px minmax(0,1fr) minmax(140px,220px);align-items:center;gap:20px;width:100%;min-height:84px;padding:16px 20px;border:0;border-bottom:1px solid var(--divider);background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background var(--t),box-shadow var(--t)}
+.booking-row{display:grid;grid-template-columns:220px minmax(0,1fr) minmax(140px,220px);align-items:center;gap:20px;width:100%;min-height:84px;padding:16px 20px;border:0;border-bottom:1px solid var(--divider);background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background var(--t),box-shadow var(--t)}
 .booking-row:last-child{border-bottom:0}
 .booking-row:hover{background:#f5f9fe;box-shadow:inset 3px 0 0 var(--primary)}
 .booking-row:focus-visible{position:relative;outline:3px solid var(--focus);outline-offset:-3px}
 .booking-time{display:flex;flex-direction:column;gap:4px;color:var(--primary)}
-.booking-time strong{font-size:var(--text-base);letter-spacing:-.01em}
-.booking-time small{color:var(--muted);font-size:var(--text-xs);line-height:1.4;text-transform:capitalize}
+.booking-time strong{font-size:clamp(1rem,.95rem + .35vw,1.25rem);line-height:1.35;letter-spacing:-.02em;white-space:nowrap}
+.booking-time small{color:var(--muted);font-size:var(--text-xs);line-height:1.4}
 .booking-main{display:flex;min-width:0;flex-direction:column;gap:4px}
 .booking-place{color:var(--primary);font-weight:700;overflow-wrap:anywhere}
 .booking-title{color:var(--text);font-size:var(--text-sm);overflow-wrap:anywhere}
@@ -18,6 +18,6 @@
 .booking-empty{display:flex;flex-direction:column;gap:6px;padding:26px 20px;color:var(--muted);line-height:1.5}
 .booking-empty strong{color:var(--primary)}
 .booking-delete-note{margin:0;color:var(--text);line-height:1.6}
-@media(max-width:900px){.booking-row{grid-template-columns:145px minmax(0,1fr)}.booking-meeting{grid-column:2;justify-self:start;text-align:left}}
+@media(max-width:900px){.booking-row{grid-template-columns:200px minmax(0,1fr)}.booking-meeting{grid-column:2;justify-self:start;text-align:left}}
 @media(max-width:700px){.booking-section .sh{align-items:flex-start;flex-direction:column}.booking-section .sh .btn{width:100%}.booking-row{grid-template-columns:1fr;gap:10px;padding:16px}.booking-time{flex-direction:row;align-items:baseline;gap:10px}.booking-meeting{grid-column:auto;justify-self:start}}
 @media(prefers-reduced-motion:reduce){.booking-row{transition:none}}

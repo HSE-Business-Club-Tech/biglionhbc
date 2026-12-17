@@ -58,9 +58,10 @@
   function bookingRow(booking) {
     const start = parseDate(booking.start);
     const linkedTitle = meetingTitle(booking);
-    return `<button type="button" class="booking-row" data-booking-id="${esc(booking.id)}" aria-label="Изменить бронь: ${esc(booking.venue)}, ${esc(booking.room)}">
-      <time class="booking-time" datetime="${esc(booking.start)}"><strong>${esc(timeRange(booking))}</strong><small>${start ? esc(dateFormat.format(start)) : esc(booking.start)}</small></time>
-      <span class="booking-main"><span class="booking-place">${esc(booking.venue)} · ${esc(booking.room)}</span><span class="booking-title">${esc(booking.title)}</span>${booking.comments ? `<span class="booking-comment">${esc(booking.comments)}</span>` : ''}</span>
+    const place = booking.venue === booking.room ? booking.room : `${booking.venue} · ${booking.room}`;
+    return `<button type="button" class="booking-row" data-booking-id="${esc(booking.id)}" aria-label="Изменить бронь: ${esc(place)}">
+      <time class="booking-time" datetime="${esc(booking.start)}"><strong>${start ? esc(dateFormat.format(start)) : esc(booking.start)}</strong><small>${esc(timeRange(booking))}</small></time>
+      <span class="booking-main"><span class="booking-place">${esc(place)}</span><span class="booking-title">${esc(booking.title)}</span>${booking.comments ? `<span class="booking-comment">${esc(booking.comments)}</span>` : ''}</span>
       ${linkedTitle ? `<span class="booking-meeting">${esc(linkedTitle)}</span>` : '<span class="booking-meeting independent">Без встречи</span>'}
     </button>`;
   }
