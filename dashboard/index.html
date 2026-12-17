@@ -649,11 +649,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
       <div class="team-grid" id="teamDepartments"><div class="card empty">Загружаем состав команд…</div></div>
     </section>
 
-    <section class="team-archive-section">
-      <div class="sh"><h2>Ушедшие участники</h2><span class="hint" id="teamArchiveCount"></span></div>
-      <div class="card" id="teamArchiveList"><div class="empty">Архив появится после загрузки команды.</div></div>
-    </section>
-
     <section class="team-birthdays">
       <div class="sh"><h2>Дни рождения</h2><span class="hint">Сегодня и следующие 3 календарных дня</span></div>
       <div class="birthday-grid">
@@ -684,7 +679,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <label class="field full"><span>Примечания</span><textarea id="teamNotes" maxlength="5000" placeholder="Что полезно знать об участнике"></textarea></label>
           </div>
           <div class="form-feedback" id="teamFormFeedback" role="alert" aria-live="assertive"></div>
-          <div class="form-actions"><button class="btn primary" type="submit" id="teamSave">Сохранить</button><button class="btn secondary" type="button" id="teamCancel">Отмена</button><button class="btn secondary danger" type="button" id="teamArchive" hidden>Перевести в архив</button><button class="btn secondary danger" type="button" id="teamDelete" hidden>Удалить</button></div>
+          <div class="form-actions"><button class="btn primary" type="submit" id="teamSave">Сохранить</button><button class="btn secondary" type="button" id="teamCancel">Отмена</button><button class="btn secondary danger" type="button" id="teamDelete" hidden>Удалить</button></div>
         </div>
       </form>
     </dialog>

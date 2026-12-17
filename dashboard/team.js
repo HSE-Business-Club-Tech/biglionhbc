@@ -37,7 +37,6 @@
   const codeOf = item => item.code || item.id;
   const directionName = code => directions.find(item => codeOf(item) === code)?.name || code || 'Без направления';
   const activeUsers = () => users.filter(user => !user.archived_at);
-  const archivedUsers = () => users.filter(user => user.archived_at);
   const userDepartments = user => [...new Set([user.dept, ...(user.departments || [])].filter(Boolean))];
   const displayName = user => user.name || (user.username ? '@' + user.username : `ID ${user.user_id}`);
   const plural = (count, forms) => {
@@ -77,7 +76,6 @@
     $('teamStatus').value = user?.status || 'tasks';
     $('teamNotes').value = user?.notes || '';
     renderDirections(user || { dept, departments: [] });
-    $('teamArchive').hidden = !user;
     $('teamDelete').hidden = !user;
     $('teamSave').textContent = user ? 'Сохранить изменения' : 'Добавить участника';
     feedback('teamFormFeedback', '');
@@ -90,7 +88,6 @@
     selectedId = null;
     saving = false;
     $('teamSave').disabled = false;
-    $('teamArchive').disabled = false;
     $('teamDelete').disabled = false;
   }
 
@@ -123,15 +120,6 @@
     if (!directions.length) $('teamDepartments').innerHTML = '<div class="card empty">Сначала создайте направления в общем справочнике.</div>';
   }
 
-  function renderArchive() {
-    const archived = archivedUsers();
-    $('teamArchiveCount').textContent = archived.length ? `${archived.length} ${plural(archived.length, ['запись', 'записи', 'записей'])}` : 'Пусто';
-    $('teamArchiveList').innerHTML = archived.length ? `<div class="team-archive-list">${archived.map(user => {
-      const departments = userDepartments(user).map(directionName).join(', ') || 'Направление не указано';
-      return `<div class="team-archive-row"><div><strong>${esc(displayName(user))}</strong><small>${esc(departments)}${user.archived_at ? ' · в архиве с ' + esc(new Date(user.archived_at).toLocaleDateString('ru-RU')) : ''}</small></div><button class="btn secondary" type="button" data-restore="${esc(user.user_id)}">Вернуть в команду</button></div>`;
-    }).join('')}</div>` : '<div class="empty">Здесь появятся ушедшие участники. Их можно будет вернуть в команду без потери данных.</div>';
-  }
-
   function birthdayPeople(date) {
     return activeUsers().filter(user => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(user.birth_date || '')) return false;
@@ -158,7 +146,6 @@
 
   function render() {
     renderTeams();
-    renderArchive();
     renderBirthdays();
   }
 
@@ -215,51 +202,11 @@
     const user = users.find(item => String(item.user_id) === member.dataset.id);
     if (user) openEditor(user);
   });
-  $('teamArchiveList').addEventListener('click', async event => {
-    const button = event.target.closest('[data-restore]');
-    if (!button) return;
-    const user = users.find(item => String(item.user_id) === button.dataset.restore);
-    if (!user) return;
-    button.disabled = true;
-    feedback('teamFeedback', 'Возвращаем участника в команду…', 'busy');
-    try {
-      const result = await request(`/api/users/${user.user_id}`, { method: 'PUT', body: JSON.stringify({ version: user.version, archived: false }) });
-      replaceUser(result.user);
-      render();
-      feedback('teamFeedback', `${displayName(result.user)} снова в команде.`, 'success');
-    } catch (error) {
-      feedback('teamFeedback', error.message, 'error');
-      button.disabled = false;
-    }
-  });
-  $('teamArchive').addEventListener('click', async () => {
-    const user = users.find(item => String(item.user_id) === String(selectedId));
-    if (!user || saving || !window.confirm(`Перевести ${displayName(user)} в архив? Участник исчезнет из активной команды, но его карточка сохранится.`)) return;
-    saving = true;
-    $('teamSave').disabled = true;
-    $('teamArchive').disabled = true;
-    $('teamDelete').disabled = true;
-    feedback('teamFormFeedback', 'Переводим в архив…', 'busy');
-    try {
-      const result = await request(`/api/users/${user.user_id}`, { method: 'PUT', body: JSON.stringify({ version: user.version, archived: true }) });
-      replaceUser(result.user);
-      closeEditor();
-      render();
-      feedback('teamFeedback', `${displayName(result.user)} переведён в архив.`, 'success');
-    } catch (error) {
-      feedback('teamFormFeedback', error.message, 'error');
-      saving = false;
-      $('teamSave').disabled = false;
-      $('teamArchive').disabled = false;
-      $('teamDelete').disabled = false;
-    }
-  });
   $('teamDelete').addEventListener('click', async () => {
     const user = users.find(item => String(item.user_id) === String(selectedId));
-    if (!user || saving || !window.confirm(`Удалить карточку ${displayName(user)} совсем? Это действие нельзя отменить. Если участник уходит из команды, лучше перевести его в архив.`)) return;
+    if (!user || saving || !window.confirm(`Удалить карточку ${displayName(user)} совсем? Это действие нельзя отменить.`)) return;
     saving = true;
     $('teamSave').disabled = true;
-    $('teamArchive').disabled = true;
     $('teamDelete').disabled = true;
     feedback('teamFormFeedback', 'Удаляем карточку…', 'busy');
     try {
@@ -276,7 +223,6 @@
       feedback('teamFormFeedback', prefix + error.message, 'error');
       saving = false;
       $('teamSave').disabled = false;
-      $('teamArchive').disabled = false;
       $('teamDelete').disabled = false;
     }
   });
@@ -285,7 +231,6 @@
     if (saving) return;
     saving = true;
     $('teamSave').disabled = true;
-    $('teamArchive').disabled = true;
     $('teamDelete').disabled = true;
     feedback('teamFormFeedback', selectedId === null ? 'Добавляем участника…' : 'Сохраняем карточку…', 'busy');
     try {
@@ -305,7 +250,6 @@
       feedback('teamFormFeedback', prefix + error.message, 'error');
       saving = false;
       $('teamSave').disabled = false;
-      $('teamArchive').disabled = false;
       $('teamDelete').disabled = false;
     }
   });
