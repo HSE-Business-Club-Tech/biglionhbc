@@ -552,6 +552,12 @@
       отсутствие JS- и HTTP-ошибок; снимок визуально проверен. Коммит опубликован в main и развёрнут на VPS,
       production HTML отвечает HTTP 200 и содержит новые подписи/стили, все 3 контейнера running. Данные задач
       и production-операции проверками не изменялись.
+- [x] Артефакты Speakers дополнены (2026-12-17): через доменную логику collect_artifacts добавлена таблица
+      «Таблица со спикерами» (dept=sp) со ссылкой https://docs.google.com/spreadsheets/d/1Ue9EF5FTYTEs6_QYmWEScNzfhBBEoHfmekmxciys2WM/edit?gid=0#gid=0.
+      Использована штатная дедупликация по URL; локальная и production-базы содержат по одной записи. Перед изменениями
+      сохранены резервные копии SQLite и data.js. В Chromium на #dept/sp проверены видимость ссылки, точный href,
+      открытие в новой вкладке, отсутствие JS- и HTTP-ошибок; снимок визуально проверен. На production served data.js
+      содержит запись, /api/health отвечает ok, все 3 контейнера running; перезапуск не потребовался.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
