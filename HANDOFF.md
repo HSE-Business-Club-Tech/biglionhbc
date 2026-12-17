@@ -567,6 +567,10 @@
       HTTP-ошибок; снимок визуально проверен. На VPS перед обновлением сохранены SQLite, data.js и commit; bot пересобран.
       Production API и data.js содержат description/version, artifacts.js отвечает HTTP 200, schema=11, /api/health ok,
       все 3 контейнера running. Тестовое описание в рабочую запись Speakers не записывалось.
+- [x] Список лидов Руководства обновлён (2026-12-17, коммит 293e7d2): в bot/seed.json и выгрузке указано
+      «Дима Пальчиков, Лиза Ходус, Дима Карпенко». В Chromium на #dept/lead проверены порядок имён, отсутствие JS-
+      и HTTP-ошибок; снимок визуально проверен. На VPS сохранены data.js и предыдущий commit, bot пересобран для
+      актуального SEED, production data.js содержит тот же список, /api/health ok, все 3 контейнера running.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
