@@ -131,7 +131,7 @@ class BookingHttpTest(unittest.TestCase):
         )
         self.assertEqual(status, 403)
         self.assertEqual(self.db.ops.get("room_booking", created["id"])["version"], 1)
-        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 10)
+        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 11)
         self.db.c.close()
         self.db = DB(self.path)
         self.assertEqual(self.db.ops.get("room_booking", created["id"])["room"], "Аудитория 301")

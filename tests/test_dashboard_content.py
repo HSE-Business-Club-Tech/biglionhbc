@@ -162,6 +162,31 @@ class ContentHttpTest(unittest.TestCase):
             board.upload(self.meetings["open"]["uid"], "large.pdf", b"x" * (MAX_ATTACHMENT_BYTES + 1))
         self.assertEqual(self.db.q("SELECT * FROM artifacts"), [])
 
+    def test_artifact_description_edit_conflict_and_validation(self):
+        artifact = self.db.ops.create("artifact", {
+            "dept": "event", "title": "Регламент", "url": "https://example.com/guide",
+        })
+        path = f"/api/artifacts/{artifact['id']}"
+        status, _ = self.request(
+            path, "PUT", {"description": "Черновик", "version": 1}, origin="https://attacker.example",
+        )
+        self.assertEqual(status, 403)
+        status, updated = self.request(path, "PUT", {"description": "  Актуальный регламент Клуба.  ", "version": 1})
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["item"]["description"], "Актуальный регламент Клуба.")
+        self.assertEqual(updated["item"]["version"], 2)
+        self.assertEqual(updated["item"]["title"], "Регламент")
+        self.assertEqual(updated["item"]["url"], "https://example.com/guide")
+        status, payload = self.request("/api/artifacts")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["items"][0]["description"], "Актуальный регламент Клуба.")
+        status, conflict = self.request(path, "PUT", {"description": "Устаревшая правка", "version": 1})
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["current"]["version"], 2)
+        status, _ = self.request(path, "PUT", {"description": "x" * 5001, "version": 2})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.db.ops.get("artifact", artifact["id"])["description"], "Актуальный регламент Клуба.")
+
     def test_knowledge_http_crud_conflict_and_same_origin(self):
         status, _ = self.request("/api/knowledge", "POST", self.knowledge_data(), origin="https://attacker.example")
         self.assertEqual(status, 403)

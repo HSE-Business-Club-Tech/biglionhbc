@@ -174,7 +174,7 @@ ENTITIES: dict[str, EntitySpec] = {
     ),
     "artifact": EntitySpec(
         table="artifacts", prefix=None, fields=(
-            "dept", "title", "url", "kind", "auto", "added_by", "chat_id", "added_at", "object_type", "object_id", "source",
+            "dept", "title", "url", "description", "kind", "auto", "added_by", "chat_id", "added_at", "object_type", "object_id", "source",
         ),
         required=("url",), defaults={"auto": 0}, order_by="added_at",
     ),

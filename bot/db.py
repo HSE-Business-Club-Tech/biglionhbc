@@ -329,7 +329,7 @@ COLUMN_MIGRATIONS = {
         "version": "INTEGER NOT NULL DEFAULT 1",
     },
     "artifacts": {
-        "object_type": "TEXT", "object_id": "TEXT", "source": "TEXT", "created_at": "TEXT",
+        "description": "TEXT", "object_type": "TEXT", "object_id": "TEXT", "source": "TEXT", "created_at": "TEXT",
         "updated_at": "TEXT", "version": "INTEGER NOT NULL DEFAULT 1",
     },
 }
@@ -380,7 +380,7 @@ class DB:
                     "leads" if "планерк" in title and "лид" in title else "team"
                 )
                 self.c.execute("UPDATE meetings SET kind=? WHERE uid=?", (kind, row["uid"]))
-        self.c.execute("PRAGMA user_version=10")
+        self.c.execute("PRAGMA user_version=11")
         self.c.commit()
 
     @contextmanager

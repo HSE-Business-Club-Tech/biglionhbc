@@ -111,6 +111,31 @@ class KnowledgeBase:
         return {"item": item}
 
 
+class ArtifactBoard:
+    """Редактирование пояснений к ссылкам на артефакты направлений."""
+
+    def __init__(self, db):
+        self.db = db
+
+    def payload(self):
+        items = self.db.ops.list("artifact", limit=5000)
+        items.sort(key=lambda item: item.get("added_at") or "", reverse=True)
+        return {"items": items}
+
+    def update(self, artifact_id, data):
+        if not isinstance(data, dict) or set(data) != {"description", "version"}:
+            raise ValidationError("Передайте описание и актуальную версию артефакта.")
+        version = data.get("version")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию артефакта.")
+        description = _optional_text(data, "description", 5000)
+        item = self.db.ops.update(
+            "artifact", artifact_id, {"description": description},
+            source="dashboard:artifacts", expected_version=version,
+        )
+        return {"item": item}
+
+
 class ActivityBoard:
     """Проекция четырёх типов календаря и файлы их рабочих записей."""
 

@@ -148,6 +148,16 @@ section{margin-bottom:var(--space-10)}
 .tbl th{text-align:left;font-size:var(--text-xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border);background:var(--surface-2);position:sticky;top:0}
 .tbl td{padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--divider);vertical-align:top}
 .tbl tr:last-child td{border-bottom:0}
+.tbl.art{min-width:720px;table-layout:fixed}
+.tbl.art th:nth-child(1){width:27%}.tbl.art th:nth-child(2){width:20%}.tbl.art th:nth-child(3){width:53%}
+.artifact-link{font-weight:500;overflow-wrap:anywhere}
+.artifact-description textarea{display:block;width:100%;min-height:76px;resize:vertical;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);font:inherit;font-size:var(--text-sm);line-height:1.5;padding:var(--space-2) var(--space-3);transition:border-color var(--t),box-shadow var(--t)}
+.artifact-description textarea:focus{border-color:var(--primary);outline:3px solid var(--focus);outline-offset:1px}
+.artifact-description textarea:disabled{cursor:wait;opacity:.7}
+.artifact-description-actions{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;margin-top:var(--space-2)}
+.artifact-save{min-height:44px}
+.artifact-feedback{font-size:var(--text-xs);color:var(--muted)}
+.artifact-feedback.success{color:var(--success)}.artifact-feedback.error{color:var(--error)}.artifact-feedback.busy{color:var(--primary)}
 .tscroll{overflow-x:auto}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4)}
 .pad{padding:var(--space-5)}
@@ -1288,7 +1298,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
       </div>
       <div class="card mt">
         <div class="pad" style="padding-bottom:0"><h3>Артефакты направления</h3></div>
-        ${a.length?`<div class="tscroll"><table class="tbl art"><thead><tr><th>Название</th><th>Тип</th><th>Кто добавил</th><th>Когда</th></tr></thead><tbody>${a.map(x=>`<tr><td><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>${x.auto?' <span class="tag rev">из чата</span>':''}</td><td>${esc(x.kind)}</td><td>${esc(x.added_by||'—')}</td><td class="num">${x.added_at?fmt.format(new Date(x.added_at)):'—'}</td></tr>`).join('')}</tbody></table></div>`
+        ${a.length?`<div class="tscroll"><table class="tbl art"><thead><tr><th>Название</th><th>Ссылка</th><th>Описание</th></tr></thead><tbody>${a.map(x=>`<tr><td>${esc(x.title)}</td><td class="artifact-link"><a href="${esc(x.url)}" target="_blank" rel="noopener">Открыть материал</a></td><td><div class="artifact-description"><textarea rows="3" maxlength="5000" data-artifact-description="${esc(x.id)}" aria-label="Описание: ${esc(x.title)}" placeholder="Добавьте краткое описание">${esc(x.description||'')}</textarea><div class="artifact-description-actions"><button class="btn secondary artifact-save" type="button" data-artifact-save="${esc(x.id)}" disabled>Сохранить</button><span class="artifact-feedback" data-artifact-feedback role="status" aria-live="polite"></span></div></div></td></tr>`).join('')}</tbody></table></div>`
           :`<div class="empty" style="text-align:left;padding:var(--space-3) var(--space-5) var(--space-5)">Пока пусто. Ссылки на Google-таблицы, документы, папки, Notion, Figma и Miro из чата направления бот добавит сам. Вручную: <span class="cmd">/artifact ссылка Название ${esc(id)}</span></div>`}
       </div>`;
     $('backBtn').onclick = () => { location.hash = 'depts'; };
@@ -1328,6 +1338,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   route();
 })();
 </script>
+<script src="/artifacts.js"></script>
 <script src="/airport.js"></script>
 </body>
 </html>

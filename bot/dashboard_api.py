@@ -22,7 +22,7 @@ import yaml
 
 from .bookings import RoomBookings
 from .dashboard_content import (
-    MAX_ATTACHMENT_BYTES, ActivityBoard, KnowledgeBase, UploadTooLargeError,
+    MAX_ATTACHMENT_BYTES, ActivityBoard, ArtifactBoard, KnowledgeBase, UploadTooLargeError,
 )
 from .db import DB
 from .export import task_payloads
@@ -600,6 +600,7 @@ class DashboardAPIServer:
         self.calendar = DashboardCalendar(db, self.meetings)
         self.bookings = RoomBookings(db, self.meetings)
         self.knowledge = KnowledgeBase(db)
+        self.artifacts = ArtifactBoard(db)
         self.activities = ActivityBoard(
             db, self.meetings, attachment_root or ROOT / "data" / "attachments",
         )
@@ -680,6 +681,8 @@ class DashboardAPIServer:
                         return self._json(200, api.bookings_payload())
                     if parsed.path == "/api/knowledge":
                         return self._json(200, api.knowledge_payload())
+                    if parsed.path == "/api/artifacts":
+                        return self._json(200, api.artifacts_payload())
                     if parsed.path == "/api/activities":
                         return self._json(200, api.activities_payload())
                     attachment_match = re.fullmatch(r"/api/attachments/([^/]+)", parsed.path)
@@ -753,6 +756,7 @@ class DashboardAPIServer:
                     calendar_followup_match = re.fullmatch(r"/api/calendar/(M\d+)/followup", path)
                     booking_match = re.fullmatch(r"/api/bookings/(B\d+)", path)
                     knowledge_match = re.fullmatch(r"/api/knowledge/(K\d+)", path)
+                    artifact_match = re.fullmatch(r"/api/artifacts/(\d+)", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
                     user_match = re.fullmatch(r"/api/users/(-?\d+)", path)
@@ -764,6 +768,8 @@ class DashboardAPIServer:
                         result = api.update_booking(booking_match.group(1), self._body())
                     elif knowledge_match:
                         result = api.update_knowledge_item(knowledge_match.group(1), self._body())
+                    elif artifact_match:
+                        result = api.update_artifact(int(artifact_match.group(1)), self._body())
                     elif mini_task_match:
                         principal = self._mini_principal()
                         result = api.update_mini_task(
@@ -901,6 +907,12 @@ class DashboardAPIServer:
 
     def update_knowledge_item(self, item_id, data):
         return self.knowledge.update(item_id, data)
+
+    def artifacts_payload(self):
+        return self.artifacts.payload()
+
+    def update_artifact(self, artifact_id, data):
+        return self.artifacts.update(artifact_id, data)
 
     def activities_payload(self):
         return self.activities.payload()
