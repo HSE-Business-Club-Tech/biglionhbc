@@ -584,6 +584,16 @@
       обновлением сохранены SQLite, data.js и commit в .runtime/backups/artifacts-crud-20261217_171718; bot пересобран.
       Production schema=12, integrity_check=ok, /api/health, /api/artifacts, /artifacts.js, /data.js и HTML отвечают 200,
       max_file_bytes=20971520, все 3 контейнера running. Тестовые артефакты и описания в production не создавались.
+- [x] Полный дашборд опубликован с HTTPS и авторизацией (2026-12-17, коммиты 28313af и aabed53):
+      https://dashboard.biglion.51.250.38.139.sslip.io/ проксируется через Caddy в dashboard:80, все статические
+      файлы и /api/ закрыты HTTP Basic-аутентификацией biglion. Пароль сгенерирован случайно и сохранён только в
+      VPS .runtime/dashboard-access.txt с правами 600; Caddy получает Argon2id-хеш через локальный compose.override.yaml,
+      plaintext и хеш в git не попадают. Существующий https://biglion.51.250.38.139.sslip.io/mini/ остаётся открытым,
+      остальные API на его домене возвращают 404. Перед изменениями сохранены Caddyfile, override и commit в
+      .runtime/backups/public-dashboard-20261217_172318. Caddy validate пройден, Let's Encrypt-сертификат выпущен,
+      HTTP перенаправляется на HTTPS (308). Без пароля /, /api/artifacts и /api/users возвращают 401; с паролем /,
+      /data.js, /artifacts.js, /api/health и /api/artifacts — 200. В реальном Chromium с HTTP credentials проверены
+      #overview и API: JS- и HTTP-ошибок нет. dashboard.url обновлён локально и на VPS, bot перезапущен, 3 контейнера running.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
@@ -637,8 +647,8 @@
       Эта проверка относится к версии до этапа 3; после неё сервер не обновлялся.
       Коммит 42deacd отключает INFO-логи httpx, чтобы URL Telegram API с токеном не попадали в журналы.
 - [ ] Выполнить /bind во всех рабочих чатах по README и провести живую проверку команды от администратора.
-- [ ] Публичный доступ к дашборду: сейчас безопасный вариант только через SSH-туннель; для доступа
-      без туннеля добавить HTTPS и аутентификацию, не открывая порт 8080 напрямую.
+- [x] Публичный доступ к дашборду настроен с HTTPS и аутентификацией; SSH-туннель больше не обязателен.
+      Порт 8080 по-прежнему слушает только 127.0.0.1, наружу опубликован Caddy на 80/443.
 - [ ] Уточнить у Клуба: статусы просроченных задач, даты мероприятий, шаблоны подготовки, распределение по стримам.
 
 ## Правила для ИИ
