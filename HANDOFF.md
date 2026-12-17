@@ -558,6 +558,15 @@
       сохранены резервные копии SQLite и data.js. В Chromium на #dept/sp проверены видимость ссылки, точный href,
       открытие в новой вкладке, отсутствие JS- и HTTP-ошибок; снимок визуально проверен. На production served data.js
       содержит запись, /api/health отвечает ok, все 3 контейнера running; перезапуск не потребовался.
+- [x] Таблица артефактов всех направлений обновлена (2026-12-17, коммит 063d4f2): оставлены только «Название»,
+      отдельная «Ссылка» и «Описание» с редактируемым текстовым полем. user_version=11, artifacts.description добавлено
+      идемпотентной миграцией; GET /api/artifacts и PUT /api/artifacts/<id> работают через Operations, версии и аудит.
+      Локальное проксирование serve.mjs дополнено. Полный набор — 149 unittest, OK; node --check и git diff --check
+      пройдены. В Chromium на изолированной SQLite проверены три колонки, точный href, активация сохранения, запись
+      описания и его восстановление после перезагрузки, ширины 375/768/1024/1440 px без переполнения, ноль JS- и
+      HTTP-ошибок; снимок визуально проверен. На VPS перед обновлением сохранены SQLite, data.js и commit; bot пересобран.
+      Production API и data.js содержат description/version, artifacts.js отвечает HTTP 200, schema=11, /api/health ok,
+      все 3 контейнера running. Тестовое описание в рабочую запись Speakers не записывалось.
 - [ ] Режим `mode: followups | full` (обсуждается: старт с фоллоу-апов + /newtask, полный мониторинг — опция).
 - [x] Ключи Telegram (2026-12-03): BotFather-токен и user_id админа внесены в локальный config.yaml
       через страницу /setup (serve.mjs + setup.html). Бот @biglionhbc_agent, Privacy Mode отключён.
