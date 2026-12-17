@@ -130,14 +130,18 @@ section{margin-bottom:var(--space-10)}
 .tag.soon{background:var(--warning-hl);color:var(--warning)}
 .tag.ok{background:var(--success-hl);color:var(--success)}
 .tag.unc{background:var(--gold-hl);color:var(--gold)}
-.lanes{display:grid;grid-template-columns:150px minmax(380px,2.2fr) repeat(4,minmax(170px,1fr));gap:var(--space-2);overflow-x:auto;overscroll-behavior-x:contain;padding:var(--space-1) var(--space-1) var(--space-2)}
-.lanes .hd{font-size:var(--text-xs);font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:var(--space-2) var(--space-3)}
+.lanes{position:relative;overflow-x:clip}
+.board-head{position:sticky;top:50px;z-index:12;overflow:hidden;padding:var(--space-1) var(--space-1) 0;background:var(--bg)}
+.board-scroll{overflow-x:auto;overscroll-behavior-x:contain;padding:var(--space-1) var(--space-1) var(--space-2)}
+.lanes-track,.lanes-grid{display:grid;grid-template-columns:150px minmax(380px,2.2fr) repeat(4,minmax(170px,1fr));gap:var(--space-2)}
+.lanes .hd{font-size:var(--text-xs);font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:var(--space-2) var(--space-3);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-md)}
+.lanes-track .hd:first-child{position:sticky;left:0;z-index:2}
 .lanes .ln{padding:var(--space-3);font-weight:600;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);position:sticky;left:0;z-index:1}
 .lanes .ln small{display:block;font-weight:400;color:var(--muted);font-size:var(--text-xs)}
 .lanes .cell{background:var(--offset);border:2px solid transparent;border-radius:var(--radius-md);padding:calc(var(--space-2) - 1px);min-height:56px;min-width:0;transition:border-color var(--t),background var(--t)}
 .lanes .cell{display:grid;gap:var(--space-2);align-content:start}.lanes .cell.wide{grid-template-columns:repeat(2,minmax(0,1fr))}.lanes .cell .tc{margin:0;padding:var(--space-2) var(--space-3)}
 .tc.mini .tt{font-size:var(--text-xs);font-weight:500}.tc.mini .meta{margin-top:var(--space-1)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-left:var(--space-1);vertical-align:middle}
-@media (max-width:560px){.lanes{grid-template-columns:110px repeat(5,70vw)}.lanes .cell.wide{grid-template-columns:1fr}.kanban-feedback{top:52px}}
+@media (max-width:560px){.lanes-track,.lanes-grid{grid-template-columns:110px repeat(5,70vw)}.lanes .cell.wide{grid-template-columns:1fr}.kanban-feedback{top:52px}}
 .empty{color:var(--muted);font-size:var(--text-xs);text-align:center;padding:var(--space-6) var(--space-2)}
 /* tables */
 .tbl{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
@@ -231,7 +235,7 @@ footer{color:var(--muted);font-size:var(--text-xs);padding-bottom:var(--space-8)
 .tag.k-recurring{background:var(--success-hl);color:var(--success)}
 .tag.ev{background:#efe7f6;color:#5b3a86}
 .tag.rev{background:var(--gold-hl);color:var(--gold)}
-.lanes.st{grid-template-columns:190px minmax(330px,2fr) repeat(4,minmax(170px,1fr))}
+.lanes.st .lanes-track,.lanes.st .lanes-grid{grid-template-columns:190px minmax(330px,2fr) repeat(4,minmax(170px,1fr))}
 .lanes .ln .hint2{display:block;font-weight:400;color:var(--muted);font-size:var(--text-xs);margin-top:2px;line-height:1.35}
 .cnt{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
 .cnt .card{padding:var(--space-4)}
@@ -284,7 +288,7 @@ details.tpl summary{cursor:pointer;font-weight:600;padding:var(--space-4) var(--
 .foot{color:var(--muted);font-size:var(--text-xs);margin-top:var(--space-3);line-height:1.8}
 .legend{color:var(--muted);font-size:var(--text-xs);margin-top:var(--space-2);display:flex;gap:var(--space-4);flex-wrap:wrap}
 @media (max-width:900px){.grid3{grid-template-columns:1fr}.cnt{grid-template-columns:1fr 1fr}.evc{grid-template-columns:90px 1fr}.evc .rdw{grid-column:1/-1}}
-@media (max-width:560px){.cal{display:none}.calhd{display:none}.lanes.st{grid-template-columns:120px repeat(5,72vw)}.evc{grid-template-columns:1fr}}
+@media (max-width:560px){.cal{display:none}.calhd{display:none}.lanes.st .lanes-track,.lanes.st .lanes-grid{grid-template-columns:120px repeat(5,72vw)}.evc{grid-template-columns:1fr}}
 
 /* Светлая фирменная тема: компонентный слой */
 html{background:var(--bg)}
@@ -779,7 +783,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   const days = iso => iso ? Math.round((dt(iso) - TODAY)/864e5) : null;
   const COLS = [['backlog','Бэклог'],['todo','К работе'],['doing','В работе'],['review','На проверке'],['done','Готово']];
   const KIND = {project:'Проект', ops:'Операционная', recurring:'Цикл'};
-  const KINDS = [['all','Все типы'],['project','Стратегические проекты'],['ops','Операционные'],['recurring','Регулярные циклы']];
+  const KINDS = [['all','Все типы'],['project','Проекты'],['ops','Операционные задачи'],['recurring','Регулярные задачи']];
   const EVST = {idea:'идея', planned:'в плане', confirmed:'подтверждено', held:'прошло', cancelled:'отменено'};
   const EVK = {open:'Открытое', partner:'Партнёрское', forum:'Форум', zk:'Закрытый Клуб', trip:'Поездка'};
   const deptTasks = D.tasks.filter(t => t.board !== 'heads');
@@ -989,10 +993,17 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   }
   function countKinds(list){ const c = {all:list.length}; list.forEach(t => c[t.kind] = (c[t.kind]||0)+1); return c; }
   function swim(rows, list, wideCls){
-    return '<div class="hd">' + (wideCls==='st'?'Поток':'Направление') + '</div>' + COLS.map(([k,n]) => `<div class="hd">${n} <span class="num">${list.filter(t=>t.status===k).length}</span></div>`).join('') +
-      rows.map(r => `<div class="ln">${esc(r.name)}${r.sub?`<small>${esc(r.sub)}</small>`:''}${r.hint?`<span class="hint2">${esc(r.hint)}</span>`:''}</div>` +
-        COLS.map(([k]) => `<div class="cell ${k==='backlog'?'wide':''}" data-status="${k}">${list.filter(t=>r.match(t) && t.status===k).map(mini).join('')}</div>`).join('')).join('');
+    const headers = '<div class="hd">' + (wideCls==='st'?'Поток':'Направление') + '</div>' + COLS.map(([k,n]) => `<div class="hd">${n} <span class="num">${list.filter(t=>t.status===k).length}</span></div>`).join('');
+    const body = rows.map(r => `<div class="ln">${esc(r.name)}${r.sub?`<small>${esc(r.sub)}</small>`:''}${r.hint?`<span class="hint2">${esc(r.hint)}</span>`:''}</div>` +
+      COLS.map(([k]) => `<div class="cell ${k==='backlog'?'wide':''}" data-status="${k}">${list.filter(t=>r.match(t) && t.status===k).map(mini).join('')}</div>`).join('')).join('');
+    return `<div class="lanes-head board-head"><div class="lanes-track">${headers}</div></div><div class="lanes-body board-scroll"><div class="lanes-grid">${body}</div></div>`;
   }
+  document.addEventListener('scroll', event => {
+    if (!(event.target instanceof Element)) return;
+    const body = event.target.closest('.lanes-body');
+    const head = body?.previousElementSibling;
+    if (head?.classList.contains('lanes-head')) head.scrollLeft = body.scrollLeft;
+  }, true);
   async function moveTask(taskId, status){
     const task = D.tasks.find(item => item.id === taskId);
     if (!task || !boardApiReady || pendingTasks.has(taskId) || task.status === status || !COLS.some(([key]) => key === status)) return;
