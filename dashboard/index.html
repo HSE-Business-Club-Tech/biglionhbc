@@ -309,6 +309,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <link rel="stylesheet" href="/airport.css">
 <link rel="stylesheet" href="/team.css">
 <link rel="stylesheet" href="/calendar.css">
+<link rel="stylesheet" href="/content.css">
 </head>
 <body>
 <header class="top">
@@ -326,6 +327,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     <a href="#board" data-v="board">Направления</a>
     <a href="#heads" data-v="heads">Руководство</a>
     <a href="#events" data-v="events">Календарь</a>
+    <a href="#activities" data-v="activities">Мероприятия</a>
+    <a href="#knowledge" data-v="knowledge">База знаний</a>
     <a href="#depts" data-v="depts">Департаменты</a>
     <a href="#team" data-v="team">Команда</a>
     <a href="#users" data-v="users">Пользователи</a>
@@ -480,6 +483,68 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <p class="calendar-form-note">Сохранение не создаёт задачи автоматически и не отправляет сообщения. Готовый фоллоу-ап попадёт в общий процесс доставки бота.</p>
         </div>
         <div class="form-actions"><button class="btn primary" type="submit" id="followupSave">Сохранить фоллоу-ап</button><button class="btn secondary" type="button" id="followupCancel">Назад к встрече</button></div>
+      </form>
+    </dialog>
+  </div>
+
+  <!-- МЕРОПРИЯТИЯ -->
+  <div class="view" id="v-activities">
+    <section>
+      <div class="content-hero">
+        <div><h2>Мероприятия</h2><p>Открытые и закрытые ивенты, поездки и мастер-классы. Карточки автоматически синхронизируются с календарём: дата, участники и организационный комментарий всегда общие.</p></div>
+        <div class="content-hero-actions"><a class="btn secondary" href="#events">Открыть календарь</a><button class="btn secondary" type="button" id="activityRefresh">Обновить</button></div>
+      </div>
+      <div class="form-feedback" id="activityFeedback" role="status" aria-live="polite"></div>
+      <p class="content-summary" id="activitySummary">Синхронизация с календарём…</p>
+      <div class="activity-board" id="activityBoard"></div>
+    </section>
+    <dialog class="calendar-dialog content-dialog" id="activityDialog" aria-labelledby="activityDialogTitle">
+      <div class="calendar-dialog-shell">
+        <div class="calendar-dialog-head"><div><h3 id="activityDialogTitle">Мероприятие</h3><p id="activityDialogMeta"></p></div><button class="btn secondary icon" type="button" id="activityClose" aria-label="Закрыть карточку">×</button></div>
+        <div class="calendar-dialog-body" id="activityDialogBodyWrap">
+          <div class="form-feedback" id="activityDialogFeedback" role="status" aria-live="polite"></div>
+          <div id="activityDialogBody"></div>
+        </div>
+        <div class="form-actions"><button class="btn secondary" type="button" id="activityEdit">Изменить в календаре</button><button class="btn secondary" type="button" id="activityDone">Закрыть</button></div>
+      </div>
+    </dialog>
+  </div>
+
+  <!-- БАЗА ЗНАНИЙ -->
+  <div class="view" id="v-knowledge">
+    <section>
+      <div class="content-hero">
+        <div><h2>База знаний</h2><p>Регламенты, шаблоны, инструкции и полезные материалы Клуба. Ищите по тексту, фильтруйте по категории и направлению, открывайте карточку для редактирования.</p></div>
+        <div class="content-hero-actions"><button class="btn secondary" type="button" id="knowledgeRefresh">Обновить</button><button class="btn primary" type="button" id="knowledgeAdd" disabled>+ Добавить материал</button></div>
+      </div>
+      <div class="content-toolbar">
+        <label class="field"><span>Поиск</span><input id="knowledgeSearch" type="search" placeholder="Название, текст или источник" autocomplete="off"></label>
+        <label class="field"><span>Категория</span><select id="knowledgeCategoryFilter"><option value="">Все категории</option></select></label>
+        <label class="field"><span>Направление</span><select id="knowledgeDeptFilter"><option value="">Все направления</option></select></label>
+        <label class="field"><span>Состояние</span><select id="knowledgeStateFilter"><option value="active">Активные</option><option value="archive">Архив</option><option value="">Все состояния</option></select></label>
+      </div>
+      <div class="form-feedback" id="knowledgeFeedback" role="status" aria-live="polite"></div>
+      <p class="content-summary" id="knowledgeSummary">Загрузка материалов…</p>
+      <div class="knowledge-grid" id="knowledgeList"></div>
+    </section>
+    <dialog class="calendar-dialog content-dialog knowledge-dialog" id="knowledgeDialog" aria-labelledby="knowledgeDialogTitle">
+      <form id="knowledgeForm" autocomplete="off">
+        <div class="calendar-dialog-head"><div><h3 id="knowledgeDialogTitle">Новый материал</h3><p id="knowledgeDialogMeta"></p></div><button class="btn secondary icon" type="button" id="knowledgeClose" aria-label="Закрыть карточку">×</button></div>
+        <div class="calendar-dialog-body">
+          <input type="hidden" id="knowledgeVersion">
+          <div class="form-feedback" id="knowledgeFormFeedback" role="alert" aria-live="assertive"></div>
+          <div class="form-grid">
+            <label class="field"><span>Категория</span><input id="knowledgeCategory" maxlength="120" placeholder="Например, Event или Документы"></label>
+            <label class="field"><span>Направление</span><select id="knowledgeDept"><option value="">Общий материал Клуба</option></select></label>
+            <label class="field full"><span>Название или вопрос *</span><input id="knowledgeQuestion" maxlength="500" required placeholder="Что поможет найти этот материал?"></label>
+            <label class="field full"><span>Содержание *</span><textarea id="knowledgeContent" maxlength="30000" required placeholder="Инструкция, регламент, основные правила или полезный текст"></textarea></label>
+            <label class="field full"><span>Источник</span><input id="knowledgeSource" maxlength="2000" placeholder="Документ, автор или подразделение"></label>
+            <label class="field full"><span>Ссылки</span><textarea id="knowledgeLinks" placeholder="По одной ссылке на строку, начиная с https://"></textarea><small>Можно добавить до 20 ссылок на шаблоны, папки и рабочие документы.</small></label>
+            <label class="field full" id="knowledgeStateField" hidden><span>Состояние</span><select id="knowledgeState"><option value="active">Активен</option><option value="archive">Архив</option></select></label>
+          </div>
+          <div id="knowledgeLinkPreview"></div>
+        </div>
+        <div class="form-actions"><button class="btn primary" type="submit" id="knowledgeSave">Добавить материал</button><button class="btn secondary" type="button" id="knowledgeCancel">Отмена</button></div>
       </form>
     </dialog>
   </div>
@@ -658,6 +723,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <script src="users.js"></script>
 <script src="team.js"></script>
 <script src="/calendar.js"></script>
+<script src="/activities.js"></script>
+<script src="/knowledge.js"></script>
 <script>
 (function(){
   const D = window.CLUB_DATA;
@@ -1213,7 +1280,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     if (!$('v-'+v)) { v = 'overview'; h = 'overview'; }
     document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-'+v));
     document.querySelectorAll('#tabs a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
-    $('notice').hidden = v === 'users' || v === 'team';
+    $('notice').hidden = ['users', 'team', 'activities', 'knowledge'].includes(v);
     const isDept = h.startsWith('dept/');
     $('deptList').hidden = isDept; $('deptPage').hidden = !isDept;
     if (isDept) renderDept(h.slice(5));

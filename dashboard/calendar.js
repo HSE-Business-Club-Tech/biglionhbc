@@ -449,6 +449,20 @@
   $('followupClose').addEventListener('click', () => closeFollowup());
   $('followupCancel').addEventListener('click', () => closeFollowup());
   window.addEventListener('hashchange', () => { if (location.hash === '#events') loadCalendar({ silent: loaded }); });
+  window.addEventListener('club:open-calendar-meeting', async event => {
+    const id = event.detail?.id;
+    if (!id) return;
+    if (!loaded) await loadCalendar({ silent: true });
+    const meeting = meetingById(id);
+    if (!meeting) {
+      feedback('calendarFeedback', 'Не удалось найти мероприятие в календаре. Обновите страницу и повторите.', 'error');
+      return;
+    }
+    const start = parseDate(meeting.start);
+    if (start) calendarMonth = new Date(start.getFullYear(), start.getMonth(), 1);
+    renderCalendar();
+    openEditor(meeting);
+  });
 
   renderKindOptions();
   render();

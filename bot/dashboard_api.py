@@ -16,10 +16,13 @@ import threading
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import yaml
 
+from .dashboard_content import (
+    MAX_ATTACHMENT_BYTES, ActivityBoard, KnowledgeBase, UploadTooLargeError,
+)
 from .db import DB
 from .export import task_payloads
 from .gcal import Calendar
@@ -588,12 +591,16 @@ class DashboardCalendar:
 class DashboardAPIServer:
     def __init__(
         self, db, meeting_service, host="127.0.0.1", port=8081, directory=None, board=None,
-        mini_auth=None,
+        mini_auth=None, attachment_root=None,
     ):
         self.directory = directory or UserDirectory(db, meeting_service)
         self.board = board or TaskBoard(db)
         self.meetings = MiniMeetings(db, meeting_service)
         self.calendar = DashboardCalendar(db, self.meetings)
+        self.knowledge = KnowledgeBase(db)
+        self.activities = ActivityBoard(
+            db, self.meetings, attachment_root or ROOT / "data" / "attachments",
+        )
         self.mini_auth = mini_auth
         api = self
 
@@ -623,6 +630,30 @@ class DashboardAPIServer:
                     raise ValidationError("Слишком большой запрос.")
                 return json.loads(self.rfile.read(length) or b"{}")
 
+            def _raw_body(self, limit):
+                length = int(self.headers.get("Content-Length", "0"))
+                if length > limit:
+                    raise UploadTooLargeError("Файл превышает ограничение 20 МБ.")
+                content = self.rfile.read(length)
+                if len(content) != length:
+                    raise ValidationError("Файл передан не полностью. Повторите загрузку.")
+                return content
+
+            def _attachment(self, stored_name):
+                target, filename, content_type = api.download_attachment(stored_name)
+                body = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header(
+                    "Content-Disposition",
+                    "attachment; filename=download" + target.suffix + "; filename*=UTF-8''" + quote(filename),
+                )
+                self.end_headers()
+                self.wfile.write(body)
+
             def _mini_principal(self):
                 if not api.mini_auth:
                     raise MiniAppAuthError("Mini App не настроен на сервере.", status=503)
@@ -643,12 +674,21 @@ class DashboardAPIServer:
                         return self._json(200, api.task_payload())
                     if parsed.path == "/api/calendar":
                         return self._json(200, api.calendar_payload())
+                    if parsed.path == "/api/knowledge":
+                        return self._json(200, api.knowledge_payload())
+                    if parsed.path == "/api/activities":
+                        return self._json(200, api.activities_payload())
+                    attachment_match = re.fullmatch(r"/api/attachments/([^/]+)", parsed.path)
+                    if attachment_match:
+                        return self._attachment(attachment_match.group(1))
                     if parsed.path == "/api/users":
                         search = parse_qs(parsed.query).get("search", [""])[0]
                         return self._json(200, api.payload(search))
                     return self._json(404, {"error": "Раздел не найден."})
                 except MiniAppAuthError as exc:
                     return self._json(exc.status, {"error": str(exc)})
+                except NotFoundError as exc:
+                    return self._json(404, {"error": str(exc)})
                 except Exception:
                     log.exception("Dashboard GET failed")
                     return self._json(500, {"error": "Не удалось загрузить данные дашборда."})
@@ -657,11 +697,20 @@ class DashboardAPIServer:
                 try:
                     if not self._origin_allowed():
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
-                    path = urlparse(self.path).path
-                    if path == "/api/tasks":
+                    parsed = urlparse(self.path)
+                    path = parsed.path
+                    upload_match = re.fullmatch(r"/api/activities/(M\d+)/files", path)
+                    if upload_match:
+                        filename = parse_qs(parsed.query).get("filename", [""])[0]
+                        result = api.upload_activity_file(
+                            upload_match.group(1), filename, self._raw_body(MAX_ATTACHMENT_BYTES),
+                        )
+                    elif path == "/api/tasks":
                         result = api.create_task(self._body())
                     elif path == "/api/calendar":
                         result = api.create_calendar_meeting(self._body())
+                    elif path == "/api/knowledge":
+                        result = api.create_knowledge_item(self._body())
                     elif path == "/api/users":
                         result = api.create_user(self._body())
                     elif path == "/api/mini/tasks":
@@ -675,6 +724,8 @@ class DashboardAPIServer:
                     return self._json(201, result)
                 except MiniAppAuthError as exc:
                     return self._json(exc.status, {"error": str(exc)})
+                except UploadTooLargeError as exc:
+                    return self._json(413, {"error": str(exc)})
                 except ConflictError as exc:
                     return self._json(409, {"error": str(exc), "current": exc.current})
                 except (ValidationError, NotFoundError) as exc:
@@ -694,6 +745,7 @@ class DashboardAPIServer:
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
                     calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
                     calendar_followup_match = re.fullmatch(r"/api/calendar/(M\d+)/followup", path)
+                    knowledge_match = re.fullmatch(r"/api/knowledge/(K\d+)", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
                     user_match = re.fullmatch(r"/api/users/(-?\d+)", path)
@@ -701,6 +753,8 @@ class DashboardAPIServer:
                         result = api.update_calendar_followup(calendar_followup_match.group(1), self._body())
                     elif calendar_match:
                         result = api.update_calendar_meeting(calendar_match.group(1), self._body())
+                    elif knowledge_match:
+                        result = api.update_knowledge_item(knowledge_match.group(1), self._body())
                     elif mini_task_match:
                         principal = self._mini_principal()
                         result = api.update_mini_task(
@@ -814,6 +868,24 @@ class DashboardAPIServer:
     def delete_calendar_meeting(self, meeting_id, data):
         return asyncio.run(self.calendar.cancel(meeting_id, data))
 
+    def knowledge_payload(self):
+        return self.knowledge.payload()
+
+    def create_knowledge_item(self, data):
+        return self.knowledge.create(data)
+
+    def update_knowledge_item(self, item_id, data):
+        return self.knowledge.update(item_id, data)
+
+    def activities_payload(self):
+        return self.activities.payload()
+
+    def upload_activity_file(self, meeting_id, filename, content):
+        return self.activities.upload(meeting_id, filename, content)
+
+    def download_attachment(self, stored_name):
+        return self.activities.download(stored_name)
+
     def start(self):
         if self.thread and self.thread.is_alive():
             return self
@@ -834,6 +906,7 @@ def main():
     parser.add_argument("--host", default=os.environ.get("DASHBOARD_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("DASHBOARD_API_PORT", "8081")))
     parser.add_argument("--db-path", default=os.environ.get("DASHBOARD_DB_PATH"))
+    parser.add_argument("--attachment-root", default=os.environ.get("DASHBOARD_ATTACHMENT_ROOT"))
     parser.add_argument("--no-network", action="store_true", help="Запретить CalDAV и SMTP для безопасной проверки")
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -847,7 +920,9 @@ def main():
         db, Calendar(caldav_cfg, tz), InvitationMailer(smtp_cfg, tz), tz, cfg=cfg.get("meetings", {}),
     )
     mini_auth = MiniAppAuth(db, os.environ.get("MINIAPP_TELEGRAM_TOKEN") or cfg.get("telegram_token"))
-    server = DashboardAPIServer(db, service, args.host, args.port, mini_auth=mini_auth).start()
+    server = DashboardAPIServer(
+        db, service, args.host, args.port, mini_auth=mini_auth, attachment_root=args.attachment_root,
+    ).start()
     print(f"API дашборда: http://{server.host}:{server.port}", flush=True)
     try:
         threading.Event().wait()

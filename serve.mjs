@@ -151,6 +151,9 @@ const server = http.createServer(async (req, res) => {
       url.pathname === '/api/users' || url.pathname.startsWith('/api/users/') ||
       url.pathname === '/api/tasks' || url.pathname.startsWith('/api/tasks/') ||
       url.pathname === '/api/calendar' || url.pathname.startsWith('/api/calendar/') ||
+      url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/') ||
+      url.pathname === '/api/activities' || url.pathname.startsWith('/api/activities/') ||
+      url.pathname === '/api/attachments' || url.pathname.startsWith('/api/attachments/') ||
       url.pathname === '/api/mini' || url.pathname.startsWith('/api/mini/')
     ) {
       return proxyUsersApi(req, res, url, usersApi.port);

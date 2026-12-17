@@ -45,6 +45,8 @@ export async function startUsersApi(base, args) {
   const pythonArgs = ['-m', 'bot.dashboard_api', '--host', '127.0.0.1', '--port', String(port)];
   const dbPath = argValue(args, 'db-path', process.env.DASHBOARD_DB_PATH);
   if (dbPath) pythonArgs.push('--db-path', dbPath);
+  const attachmentRoot = argValue(args, 'attachment-root', process.env.DASHBOARD_ATTACHMENT_ROOT);
+  if (attachmentRoot) pythonArgs.push('--attachment-root', attachmentRoot);
   if (args.includes('--no-network')) pythonArgs.push('--no-network');
 
   const child = spawn(python, pythonArgs, { cwd: base, stdio: ['ignore', 'pipe', 'pipe'] });
