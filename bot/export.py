@@ -21,6 +21,43 @@ def task_payloads(db: DB, chats: dict | None = None) -> list[dict]:
     ]
 
 
+def build_overview_summary(db: DB, active_people: list, today_value: date | None = None) -> dict:
+    """Небольшие агрегаты сводки без выгрузки персональных данных и текстов сообщений."""
+    current = today_value or date.today()
+    current_start = current.fromordinal(current.toordinal() - 6).isoformat()
+    previous_start = current.fromordinal(current.toordinal() - 13).isoformat()
+    previous_end = current.fromordinal(current.toordinal() - 7).isoformat()
+    current_end = current.isoformat()
+    chat_ids = [
+        row["chat_id"] for row in db.q("SELECT chat_id FROM chats WHERE kind='focus' OR dept='zk'")
+    ]
+    zk_messages = {"connected": False, "current_week": None, "previous_week": None, "delta": None}
+    if chat_ids:
+        placeholders = ",".join("?" for _ in chat_ids)
+
+        def total(start, end):
+            row = db.one(
+                f"""SELECT COALESCE(SUM(messages),0) value FROM activity_stats
+                    WHERE chat_id IN ({placeholders}) AND period_start BETWEEN ? AND ?""",
+                *chat_ids, start, end,
+            )
+            return row["value"]
+
+        current_week = total(current_start, current_end)
+        previous_week = total(previous_start, previous_end)
+        zk_messages = {
+            "connected": True, "current_week": current_week,
+            "previous_week": previous_week, "delta": current_week - previous_week,
+        }
+    return {
+        "team": {
+            "active": len(active_people),
+            "tasks": sum(1 for person in active_people if person.get("status") == "tasks"),
+        },
+        "zk_messages": zk_messages,
+    }
+
+
 def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live") -> dict:
     depts = json.loads(json.dumps(seed["departments"]))
     active_people = [p for p in db.ops.list("person", limit=5000) if not p.get("archived_at")]
@@ -90,6 +127,7 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
         "decisions": decisions,
         "lead_reports": reports,
         "first_report": seed["first_report"],
+        "summary": build_overview_summary(db, active_people),
     }
 
 

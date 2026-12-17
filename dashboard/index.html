@@ -311,6 +311,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <link rel="stylesheet" href="/calendar.css">
 <link rel="stylesheet" href="/bookings.css">
 <link rel="stylesheet" href="/content.css">
+<link rel="stylesheet" href="/overview.css">
 </head>
 <body>
 <header class="top">
@@ -345,7 +346,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   <div class="view" id="v-overview">
     <section>
       <div class="sh"><h2>Сводка</h2><span class="hint" id="today"></span></div>
-      <div class="kpis" id="kpis"></div>
+      <div class="overview-grid" id="overviewSummary"></div>
     </section>
     <section>
       <div class="sh"><h2>Цели года</h2><span class="hint">3 приоритета стратегии · ключевые результаты</span></div>
@@ -759,6 +760,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <script src="/bookings.js"></script>
 <script src="/activities.js"></script>
 <script src="/knowledge.js"></script>
+<script src="/overview.js"></script>
 <script>
 (function(){
   const D = window.CLUB_DATA;
@@ -1119,18 +1121,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   /* ---------- обзор ---------- */
   const open = D.tasks.filter(t => t.status !== 'done');
   const overdue = open.filter(isOver);
-  const soon = open.filter(t => risk(t) === 'soon');
-  const noOwner = open.filter(t => !t.owner);
-  const nextMs = D.milestones.find(m => days(m.end) >= 0);
   const upcomingEv = D.events.filter(e => e.status!=='held' && (e.date ? days(e.date) >= 0 : true));
-  $('kpis').innerHTML = [
-    {l:'Открытые задачи', v:open.length, s:`${open.filter(t=>t.kind==='project').length} проектов · ${open.filter(t=>t.kind==='ops').length} опер. · ${open.filter(t=>t.kind==='recurring').length} циклов`},
-    {l:'Сроки прошли', v:overdue.length, s:'нужен статус или новый срок', cls: overdue.length ? 'alert':''},
-    {l:'Срок ≤ 14 дней', v:soon.length, s:'ближайшие дедлайны', cls: soon.length ? 'warn':''},
-    {l:'Без ответственного', v:noOwner.length, s:'назначить на планёрке', cls: noOwner.length ? 'warn':''},
-    {l:'Мероприятия впереди', v:upcomingEv.length, s:`${upcomingEv.filter(e=>!e.date).length} без точной даты`},
-    {l:'Текущий этап', sm:true, v: nextMs ? nextMs.period : '—', s: nextMs ? 'до ' + fmtY.format(dt(nextMs.end)) : ''}
-  ].map(k => `<div class="card kpi ${k.cls||''}"><div class="l">${k.l}</div><div class="v num ${k.sm?'sm':''}">${esc(k.v)}</div><div class="s">${esc(k.s)}</div></div>`).join('');
+  window.OverviewSummary?.render(D);
 
   function krVal(kr){
     if (kr.current === null || kr.current === undefined) return '<span class="nodata">нет данных</span>' + (typeof kr.target === 'number' ? ' · цель: ' + nf.format(kr.target) + ' ' + kr.unit : '');
@@ -1218,6 +1210,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
     renderBoard();
     renderHeads();
     renderStreamCounts();
+    window.OverviewSummary?.render(D);
     if (focusTaskId) {
       const element = Array.from(document.querySelectorAll('.tc[data-task-id]')).find(item => item.dataset.taskId === focusTaskId);
       element?.focus({ preventScroll: true });

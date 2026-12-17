@@ -130,6 +130,7 @@
     }
     $('cal').innerHTML = html;
     renderAgenda(monthKey);
+    window.OverviewSummary?.render(D);
   }
 
   function archiveCard(meeting) {
