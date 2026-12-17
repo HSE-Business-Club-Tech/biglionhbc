@@ -187,6 +187,114 @@ class ContentHttpTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(self.db.ops.get("artifact", artifact["id"])["description"], "Актуальный регламент Клуба.")
 
+    def test_artifact_link_create_full_edit_delete_and_conflicts(self):
+        data = {
+            "dept": "event", "title": "  Регламент Event  ",
+            "url": "https://example.com/guide", "description": "Первая версия",
+        }
+        status, _ = self.request("/api/artifacts", "POST", data, origin="https://attacker.example")
+        self.assertEqual(status, 403)
+        status, _ = self.request("/api/artifacts", "POST", {**data, "url": "javascript:alert(1)"})
+        self.assertEqual(status, 400)
+        status, created = self.request("/api/artifacts", "POST", data)
+        self.assertEqual(status, 201)
+        item = created["item"]
+        self.assertEqual(item["title"], "Регламент Event")
+        self.assertEqual(item["object_type"], "department")
+        self.assertEqual(item["object_id"], "event")
+        self.assertIsNone(item["file_name"])
+
+        path = f"/api/artifacts/{item['id']}"
+        status, updated = self.request(path, "PUT", {
+            "title": "Новый регламент", "url": "https://example.com/new-guide",
+            "description": "Актуальная редакция", "version": 1,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["item"]["version"], 2)
+        self.assertEqual(updated["item"]["url"], "https://example.com/new-guide")
+        status, conflict = self.request(path, "DELETE", {"version": 1})
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["current"]["version"], 2)
+        status, deleted = self.request(path, "DELETE", {"version": 2})
+        self.assertEqual(status, 200)
+        self.assertEqual(deleted["item"]["title"], "Новый регламент")
+        self.assertIsNone(self.db.ops.get("artifact", item["id"]))
+        self.assertEqual(self.db.ops.history("artifact", item["id"])[0]["action"], "delete")
+
+    def test_artifact_file_upload_download_replace_and_cleanup(self):
+        query = "dept=event&title=" + quote("Презентация Клуба") + "&description=" + quote("Для партнёров") + "&filename=" + quote("Презентация.txt")
+        status, created = self.request("/api/artifacts/files?" + query, "POST", "Первая редакция".encode(), raw=True)
+        self.assertEqual(status, 201)
+        item = created["item"]
+        self.assertEqual(item["file_name"], "Презентация.txt")
+        root = Path(self.tmp.name) / "attachments"
+        first_path = root / item["url"].rsplit("/", 1)[1]
+        self.assertEqual(first_path.read_text(encoding="utf-8"), "Первая редакция")
+        status, content = self.request(item["url"], raw=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(content.decode(), "Первая редакция")
+
+        path = f"/api/artifacts/{item['id']}"
+        status, updated = self.request(path, "PUT", {
+            "title": "Презентация для партнёров", "url": "",
+            "description": "Файл сохраняется", "version": 1,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["item"]["url"], item["url"])
+        self.assertEqual(updated["item"]["file_name"], "Презентация.txt")
+
+        replace_query = "title=" + quote("Презентация для партнёров") + "&description=" + quote("Вторая редакция") + "&version=1&filename=notes.txt"
+        status, conflict = self.request(path + "/files?" + replace_query, "PUT", b"conflict", raw=True)
+        self.assertEqual(status, 409)
+        self.assertTrue(first_path.exists())
+        self.assertEqual(len(list(root.iterdir())), 1)
+
+        replace_query = replace_query.replace("version=1", "version=2")
+        status, replaced = self.request(path + "/files?" + replace_query, "PUT", "Вторая редакция".encode(), raw=True)
+        self.assertEqual(status, 200)
+        second = replaced["item"]
+        second_path = root / second["url"].rsplit("/", 1)[1]
+        self.assertFalse(first_path.exists())
+        self.assertEqual(second_path.read_text(encoding="utf-8"), "Вторая редакция")
+        self.assertEqual(second["version"], 3)
+
+        status, linked = self.request(path, "PUT", {
+            "title": "Внешняя презентация", "url": "https://example.com/deck",
+            "description": "Теперь ссылка", "version": 3,
+        })
+        self.assertEqual(status, 200)
+        self.assertFalse(second_path.exists())
+        self.assertIsNone(linked["item"]["file_name"])
+        status, _ = self.request(path, "DELETE", {"version": 4})
+        self.assertEqual(status, 200)
+        self.assertEqual(list(root.iterdir()), [])
+
+    def test_artifact_file_validation_and_meeting_artifacts_are_separate(self):
+        base = "/api/artifacts/files?dept=event&title=Document&description=&filename="
+        status, _ = self.request(base + quote("../secret.txt"), "POST", b"text", raw=True)
+        self.assertEqual(status, 400)
+        status, _ = self.request(base + "malware.exe", "POST", b"text", raw=True)
+        self.assertEqual(status, 400)
+        status, _ = self.request(base + "notes.txt", "POST", b"text", origin="https://attacker.example", raw=True)
+        self.assertEqual(status, 403)
+        status, _ = self.request("/api/artifacts", "POST", {
+            "dept": "missing", "title": "Документ", "url": "https://example.com", "description": "",
+        })
+        self.assertEqual(status, 400)
+
+        meeting = self.db.ops.create("artifact", {
+            "dept": "event", "title": "Записи", "url": "https://example.com/meeting-notes",
+            "object_type": "meeting", "object_id": self.meetings["open"]["uid"],
+        })
+        status, payload = self.request("/api/artifacts")
+        self.assertEqual(status, 200)
+        self.assertNotIn(meeting["id"], [item["id"] for item in payload["items"]])
+        path = f"/api/artifacts/{meeting['id']}"
+        status, _ = self.request(path, "PUT", {"description": "Нельзя", "version": 1})
+        self.assertEqual(status, 404)
+        status, _ = self.request(path, "DELETE", {"version": 1})
+        self.assertEqual(status, 404)
+
     def test_knowledge_http_crud_conflict_and_same_origin(self):
         status, _ = self.request("/api/knowledge", "POST", self.knowledge_data(), origin="https://attacker.example")
         self.assertEqual(status, 403)

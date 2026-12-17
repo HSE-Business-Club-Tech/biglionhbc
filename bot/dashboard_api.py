@@ -600,10 +600,9 @@ class DashboardAPIServer:
         self.calendar = DashboardCalendar(db, self.meetings)
         self.bookings = RoomBookings(db, self.meetings)
         self.knowledge = KnowledgeBase(db)
-        self.artifacts = ArtifactBoard(db)
-        self.activities = ActivityBoard(
-            db, self.meetings, attachment_root or ROOT / "data" / "attachments",
-        )
+        attachments = Path(attachment_root or ROOT / "data" / "attachments").resolve()
+        self.artifacts = ArtifactBoard(db, attachments)
+        self.activities = ActivityBoard(db, self.meetings, attachments)
         self.mini_auth = mini_auth
         api = self
 
@@ -706,12 +705,21 @@ class DashboardAPIServer:
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
                     parsed = urlparse(self.path)
                     path = parsed.path
+                    query = parse_qs(parsed.query)
                     upload_match = re.fullmatch(r"/api/activities/(M\d+)/files", path)
                     if upload_match:
-                        filename = parse_qs(parsed.query).get("filename", [""])[0]
                         result = api.upload_activity_file(
-                            upload_match.group(1), filename, self._raw_body(MAX_ATTACHMENT_BYTES),
+                            upload_match.group(1), query.get("filename", [""])[0],
+                            self._raw_body(MAX_ATTACHMENT_BYTES),
                         )
+                    elif path == "/api/artifacts/files":
+                        result = api.create_artifact_file(
+                            query.get("dept", [""])[0], query.get("title", [""])[0],
+                            query.get("description", [""])[0], query.get("filename", [""])[0],
+                            self._raw_body(MAX_ATTACHMENT_BYTES),
+                        )
+                    elif path == "/api/artifacts":
+                        result = api.create_artifact(self._body())
                     elif path == "/api/tasks":
                         result = api.create_task(self._body())
                     elif path == "/api/calendar":
@@ -750,12 +758,15 @@ class DashboardAPIServer:
                 try:
                     if not self._origin_allowed():
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
-                    path = urlparse(self.path).path
+                    parsed = urlparse(self.path)
+                    path = parsed.path
+                    query = parse_qs(parsed.query)
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
                     calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
                     calendar_followup_match = re.fullmatch(r"/api/calendar/(M\d+)/followup", path)
                     booking_match = re.fullmatch(r"/api/bookings/(B\d+)", path)
                     knowledge_match = re.fullmatch(r"/api/knowledge/(K\d+)", path)
+                    artifact_file_match = re.fullmatch(r"/api/artifacts/(\d+)/files", path)
                     artifact_match = re.fullmatch(r"/api/artifacts/(\d+)", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
@@ -768,6 +779,12 @@ class DashboardAPIServer:
                         result = api.update_booking(booking_match.group(1), self._body())
                     elif knowledge_match:
                         result = api.update_knowledge_item(knowledge_match.group(1), self._body())
+                    elif artifact_file_match:
+                        result = api.update_artifact_file(
+                            int(artifact_file_match.group(1)), query.get("title", [""])[0],
+                            query.get("description", [""])[0], int(query.get("version", [""])[0]),
+                            query.get("filename", [""])[0], self._raw_body(MAX_ATTACHMENT_BYTES),
+                        )
                     elif artifact_match:
                         result = api.update_artifact(int(artifact_match.group(1)), self._body())
                     elif mini_task_match:
@@ -789,6 +806,8 @@ class DashboardAPIServer:
                     return self._json(200, result)
                 except MiniAppAuthError as exc:
                     return self._json(exc.status, {"error": str(exc)})
+                except UploadTooLargeError as exc:
+                    return self._json(413, {"error": str(exc)})
                 except ConflictError as exc:
                     return self._json(409, {"error": str(exc), "current": exc.current})
                 except (ValidationError, NotFoundError) as exc:
@@ -807,10 +826,13 @@ class DashboardAPIServer:
                     path = urlparse(self.path).path
                     calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
                     booking_match = re.fullmatch(r"/api/bookings/(B\d+)", path)
+                    artifact_match = re.fullmatch(r"/api/artifacts/(\d+)", path)
                     if calendar_match:
                         result = api.delete_calendar_meeting(calendar_match.group(1), self._body())
                     elif booking_match:
                         result = api.delete_booking(booking_match.group(1), self._body())
+                    elif artifact_match:
+                        result = api.delete_artifact(int(artifact_match.group(1)), self._body())
                     else:
                         return self._json(404, {"error": "Объект не найден."})
                     return self._json(200, result)
@@ -823,7 +845,7 @@ class DashboardAPIServer:
                     return self._json(400, {"error": "Некорректный JSON-запрос."})
                 except Exception:
                     log.exception("Dashboard DELETE failed")
-                    return self._json(500, {"error": "Не удалось удалить встречу."})
+                    return self._json(500, {"error": "Не удалось удалить объект."})
 
         self.httpd = ThreadingHTTPServer((host, int(port)), Handler)
         self.httpd.daemon_threads = True
@@ -911,8 +933,20 @@ class DashboardAPIServer:
     def artifacts_payload(self):
         return self.artifacts.payload()
 
+    def create_artifact(self, data):
+        return self.artifacts.create(data)
+
+    def create_artifact_file(self, dept, title, description, filename, content):
+        return self.artifacts.create_file(dept, title, description, filename, content)
+
     def update_artifact(self, artifact_id, data):
         return self.artifacts.update(artifact_id, data)
+
+    def update_artifact_file(self, artifact_id, title, description, version, filename, content):
+        return self.artifacts.update_file(artifact_id, title, description, version, filename, content)
+
+    def delete_artifact(self, artifact_id, data):
+        return self.artifacts.delete(artifact_id, data)
 
     def activities_payload(self):
         return self.activities.payload()

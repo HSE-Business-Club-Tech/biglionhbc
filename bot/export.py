@@ -75,7 +75,7 @@ def build_payload(db: DB, seed: dict, meetings_upcoming: list, mode: str = "live
     src = {e["id"]: e.get("src") for e in seed.get("events", [])}
     events = [{k: e[k] for k in ("id", "title", "date", "month", "kind", "dept", "status", "place", "note")} | {"src": e["src"] or src.get(e["id"])}
               for e in db.q("SELECT * FROM events WHERE status!='cancelled'")]
-    artifacts = [{k: a[k] for k in ("id", "dept", "title", "url", "description", "kind", "added_by", "added_at", "version")} | {"auto": bool(a["auto"]), "chat": chats.get(a["chat_id"])}
+    artifacts = [{k: a[k] for k in ("id", "dept", "title", "url", "description", "file_name", "kind", "added_by", "added_at", "version")} | {"auto": bool(a["auto"]), "chat": chats.get(a["chat_id"])}
                  for a in db.q("SELECT * FROM artifacts ORDER BY added_at DESC")]
     decisions = [
         {"date": d["date"], "chat": chats.get(d["chat_id"], ""), "text": d["text"], "owner": d["owner"], "due": d["due"], "task_id": d["task_id"]}

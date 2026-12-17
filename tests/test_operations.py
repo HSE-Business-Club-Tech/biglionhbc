@@ -101,6 +101,27 @@ class OperationsTest(unittest.TestCase):
                 self.assertEqual([item["action"] for item in history], ["update", "create"])
                 self.assertEqual(history[0]["actor_id"], 43)
 
+    def test_delete_checks_version_and_preserves_audit_snapshot(self):
+        artifact = self.db.ops.create("artifact", {
+            "title": "Регламент", "url": "https://example.com/guide",
+        }, actor_id=42, source="test")
+        self.db.ops.update(
+            "artifact", artifact["id"], {"title": "Актуальный регламент"}, expected_version=1,
+        )
+        with self.assertRaises(ConflictError):
+            self.db.ops.delete("artifact", artifact["id"], expected_version=1)
+        deleted = self.db.ops.delete(
+            "artifact", artifact["id"], actor_id=44, source="test:delete", expected_version=2,
+        )
+        self.assertEqual(deleted["title"], "Актуальный регламент")
+        self.assertIsNone(self.db.ops.get("artifact", artifact["id"]))
+        history = self.db.ops.history("artifact", artifact["id"])
+        self.assertEqual(history[0]["action"], "delete")
+        self.assertEqual(history[0]["actor_id"], 44)
+        self.assertEqual(history[0]["source"], "test:delete")
+        self.assertEqual(history[0]["before"]["title"], "Актуальный регламент")
+        self.assertIsNone(history[0]["after"])
+
     def test_json_fields_filters_and_validation(self):
         idea = self.db.ops.create("idea", {
             "text": "Пригласить спикера", "dept": "event", "comments": [{"text": "Обсудить"}],
@@ -127,7 +148,7 @@ class OperationsTest(unittest.TestCase):
         self.db = DB(self.path)
         self.db.seed(SEED)
         self.assertEqual(self.db.ops.get("direction", "event")["name"], "Мероприятия")
-        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 11)
+        self.assertEqual(self.db.one("PRAGMA user_version")["user_version"], 12)
 
 
 class LegacyMigrationTest(unittest.TestCase):

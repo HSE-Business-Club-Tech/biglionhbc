@@ -174,7 +174,7 @@ ENTITIES: dict[str, EntitySpec] = {
     ),
     "artifact": EntitySpec(
         table="artifacts", prefix=None, fields=(
-            "dept", "title", "url", "description", "kind", "auto", "added_by", "chat_id", "added_at", "object_type", "object_id", "source",
+            "dept", "title", "url", "description", "file_name", "kind", "auto", "added_by", "chat_id", "added_at", "object_type", "object_id", "source",
         ),
         required=("url",), defaults={"auto": 0}, order_by="added_at",
     ),
@@ -327,6 +327,32 @@ class Operations:
             self._audit(conn, entity, object_id, "update", actor_id, source, before, after, after["version"])
         return after
 
+    def delete(
+        self, entity: str, object_id: Any, *, actor_id: int | None = None,
+        source: str = "manual", expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Удалить объект с оптимистичной проверкой версии и записью аудита."""
+        spec = self.spec(entity)
+        with self.db.transaction() as conn:
+            row = conn.execute(f"SELECT * FROM {spec.table} WHERE {spec.id_field}=?", (object_id,)).fetchone()
+            if not row:
+                raise NotFoundError(f"Объект не найден: {entity}:{object_id}")
+            before = self._decode(spec, dict(row))
+            if expected_version is not None and int(expected_version) != before["version"]:
+                raise ConflictError(entity, object_id, before)
+            cur = conn.execute(
+                f"DELETE FROM {spec.table} WHERE {spec.id_field}=? AND version=?",
+                (object_id, before["version"]),
+            )
+            if cur.rowcount != 1:
+                current = self.get(entity, object_id)
+                raise ConflictError(entity, object_id, current or before)
+            self._audit(
+                conn, entity, object_id, "delete", actor_id, source,
+                before, None, before["version"],
+            )
+        return before
+
     def history(self, entity: str, object_id: Any, limit: int = 100) -> list[dict[str, Any]]:
         self.spec(entity)
         rows = self.db.q(
@@ -405,10 +431,10 @@ class Operations:
     @staticmethod
     def _audit(
         conn: sqlite3.Connection, entity: str, object_id: Any, action: str, actor_id: int | None,
-        source: str, before: dict[str, Any] | None, after: dict[str, Any], version: int,
+        source: str, before: dict[str, Any] | None, after: dict[str, Any] | None, version: int,
     ) -> None:
         changes = None
-        if before is not None:
+        if before is not None and after is not None:
             changes = {
                 key: {"from": before.get(key), "to": value}
                 for key, value in after.items()

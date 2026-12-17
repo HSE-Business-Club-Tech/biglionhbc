@@ -277,7 +277,7 @@ class CalendarMigrationTest(unittest.TestCase):
             reopened = DB(path)
             try:
                 self.assertEqual(reopened.ops.get("meeting", "M3")["kind"], "partner_call")
-                self.assertEqual(reopened.one("PRAGMA user_version")["user_version"], 11)
+                self.assertEqual(reopened.one("PRAGMA user_version")["user_version"], 12)
             finally:
                 reopened.c.close()
 
