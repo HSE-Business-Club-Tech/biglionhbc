@@ -38,7 +38,7 @@ dashboard.biglion.51.250.38.139.sslip.io {
 		-Server
 	}
 
-	basic_auth {
+	basic_auth argon2id {
 		biglion {$DASHBOARD_AUTH_HASH}
 	}
 
