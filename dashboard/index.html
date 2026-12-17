@@ -1192,18 +1192,22 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   function renderFilters(){
     const pool = deptTasks.filter(t => curKind==='all' || t.kind===curKind);
     const counts = {}; pool.forEach(t => counts[t.dept] = (counts[t.dept]||0)+1);
-    const chips = [['all','Все',pool.length], ...D.departments.filter(d=>d.id!=='lead' || counts.lead).map(d => [d.id, d.name, counts[d.id]||0])];
+    const withoutDept = pool.filter(t => !t.dept || !dept[t.dept]).length;
+    const chips = [['all','Все',pool.length], ...D.departments.filter(d=>d.id!=='lead' || counts.lead).map(d => [d.id, d.name, counts[d.id]||0]),
+      ...(withoutDept ? [['none','Без направления',withoutDept]] : [])];
     $('filters').innerHTML = chips.map(([id,n,c]) => `<button class="chip ${id===curDept?'on':''}" data-d="${id}" aria-pressed="${id===curDept}">${esc(n)}<span class="c num">${c}</span></button>`).join('');
     seg($('kindSeg'), curKind, KINDS, countKinds(deptTasks), k => { curKind = k; renderFilters(); renderBoard(); });
   }
   function renderBoard(){
     const onlyRisk = $('onlyRisk').checked;
-    const list = deptTasks.filter(t => (curDept==='all' || t.dept===curDept) && (curKind==='all' || t.kind===curKind) && (!onlyRisk || risk(t)))
+    const noDept = t => !t.dept || !dept[t.dept];
+    const list = deptTasks.filter(t => (curDept==='all' || (curDept==='none' ? noDept(t) : t.dept===curDept)) && (curKind==='all' || t.kind===curKind) && (!onlyRisk || risk(t)))
       .sort((a,b) => (a.due||'9999').localeCompare(b.due||'9999'));
     const el = $('deptBoard');
     if (curKind === 'recurring') { el.className = ''; el.innerHTML = cycleTable(list); return; }
     if (curDept === 'all') {
-      const rows = D.departments.filter(d => list.some(t => t.dept === d.id)).map(d => ({name:d.name, sub:d.lead||'лид не указан', match:t=>t.dept===d.id}));
+      const rows = [...D.departments.filter(d => list.some(t => t.dept === d.id)).map(d => ({name:d.name, sub:d.lead||'лид не указан', match:t=>t.dept===d.id})),
+        ...(list.some(noDept) ? [{name:'Без направления', sub:'Нужно указать департамент', match:noDept}] : [])];
       el.className = 'lanes';
       el.innerHTML = rows.length ? swim(rows, list) : '<div class="card"><div class="empty">Нет задач под фильтр</div></div>';
       if (!rows.length) el.className = '';

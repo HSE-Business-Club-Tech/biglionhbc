@@ -8,7 +8,8 @@ llm:                                      # любой OpenAI-совместим
   api_key: "AQVN..."                      # API-ключ сервисного аккаунта
   base_url: https://ai.api.cloud.yandex.net/v1
   project: "b1g..."                       # ID каталога (folder_id)
-  model: "gpt://b1g.../aliceai-llm-flash" # или gpt://<folder_id>/aliceai-llm, .../deepseek-v4.1-flash
+  model: "gpt://b1g.../aliceai-llm-flash" # обычные сообщения чата
+  planerka_model: "gpt://b1g.../aliceai-llm" # длинные фоллоу-апы: точнее и без потери поручений
   # OpenAI (только с зарубежного сервера): api_key: "sk-...", base_url: null, project: null, model: gpt-4.1-mini
 
 speechkit:                                # /voice и голосовые /planerka, OggOpus до 4 часов и 20 МБ

@@ -885,6 +885,94 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
             "SELECT processed FROM messages WHERE chat_id=? AND message_id=?", chat_id, message_id,
         )["processed"], 1)
 
+    async def test_structured_followup_preserves_section_owners_without_llm(self):
+        text = """#followup 15.12 | Планёрка лидов
+
+🐝 Лиза
+• Посмотреть лонглист Speakers
+• Отправить 5–7 приглашений спикерам
+
+🐙 Вика
+• Провести онбординг трёх новичков
+
+💻 Инсаф
+• Посчитать стоимость Яндекс.Клауда до 10.01 и отметить Диму К.
+"""
+        people = [
+            {"name": "Лиза Ходус", "username": None, "dept": "lead", "role": "head"},
+            {"name": "Вика Гливина", "username": None, "dept": "event", "role": "lead"},
+            {"name": "Инсаф Мингазов", "username": None, "dept": "it", "role": "lead"},
+        ]
+        with patch.object(self.main.db, "q", return_value=people), \
+             patch.object(self.main.llm, "planerka", new=AsyncMock()) as planerka:
+            result = await self.main.analyze_transcript(text)
+        planerka.assert_not_awaited()
+        self.assertEqual(len(result["items"]), 4)
+        self.assertEqual(result["items"][0]["owner"], "Лиза Ходус")
+        self.assertEqual(result["items"][0]["dept"], "lead")
+        self.assertEqual(result["items"][2]["owner"], "Вика Гливина")
+        self.assertEqual(result["items"][2]["dept"], "event")
+        self.assertEqual(result["items"][3]["owner"], "Инсаф Мингазов")
+        self.assertEqual(result["items"][3]["due"], "2027-01-10")
+
+    async def test_planerka_typed_arrays_are_normalized_to_items(self):
+        real_llm = object.__new__(self.main.LLM)
+        real_llm.planerka_model = "full-model"
+        real_llm._json = AsyncMock(return_value={
+            "tasks": [{"title": "Задача из typed-массива", "dept": "event", "confidence": 0.9}],
+            "decisions": [{"title": "Решение из typed-массива", "confidence": 0.9}],
+            "meetings": [], "events": [], "status_updates": [], "summary": ["Итог"],
+        })
+        result = await real_llm.planerka(text="Текст", depts="", people="", projects="", events="", open_tasks="")
+        self.assertEqual([item["type"] for item in result["items"]], ["task", "decision"])
+        self.assertEqual(result["items"][0]["title"], "Задача из typed-массива")
+        self.assertEqual(result["summary"], ["Итог"])
+        prompt = real_llm._json.await_args.args[0]
+        self.assertIn('"tasks"', prompt)
+        self.assertIn("ИЗ ТЕКСТА ПЛАНЁРКИ", prompt)
+        self.assertEqual(real_llm._json.await_args.kwargs["model"], "full-model")
+
+    async def test_planerka_uses_full_model_without_changing_chat_extraction(self):
+        with patch("bot.llm.AsyncOpenAI"):
+            real_llm = self.main.LLM({"api_key": "test", "model": "gpt://folder/aliceai-llm-flash"})
+        self.assertEqual(real_llm.planerka_model, "gpt://folder/aliceai-llm")
+        real_llm._json = AsyncMock(return_value={"items": [], "tasks": [], "summary": []})
+        await real_llm.extract(chat_title="Чат", chat_kind="team", dept="event", depts="", people="",
+                               projects="", events="", open_tasks="", messages="")
+        self.assertNotIn("model", real_llm._json.await_args.kwargs)
+        await real_llm.planerka(text="Текст", depts="", people="", projects="", events="", open_tasks="")
+        self.assertEqual(real_llm._json.await_args.kwargs["model"], "gpt://folder/aliceai-llm")
+
+    async def test_truncated_planerka_response_is_split_and_retried(self):
+        text = "Поручение первое. Поручение второе. " * 35
+        response = SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content='{"items":['), finish_reason="length",
+        )])
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+            create=AsyncMock(return_value=response),
+        )))
+        real_llm = object.__new__(self.main.LLM)
+        real_llm.model = "test"
+        real_llm.client = client
+        with self.assertRaises(self.main.LLMTruncatedResponse):
+            await real_llm._json("test")
+
+        call_count = 0
+
+        async def fake_planerka(**kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise self.main.LLMTruncatedResponse("length")
+            index = call_count - 1
+            return {"summary": [f"Часть {index}"], "items": [{"type": "task", "title": f"Задача {index}"}]}
+
+        with patch.object(self.main.llm, "planerka", new=AsyncMock(side_effect=fake_planerka)) as planerka:
+            analysis = await self.main.analyze_transcript(text)
+        self.assertGreater(planerka.await_count, 2)
+        self.assertEqual([item["title"] for item in analysis["items"]], [f"Задача {i}" for i in range(1, planerka.await_count)])
+        self.assertEqual(analysis["summary"], [f"Часть {i}" for i in range(1, planerka.await_count)])
+
     def test_transcript_parts_preserve_all_words(self):
         text = "Первый фрагмент. Второй фрагмент. Третий фрагмент. " * 500
         parts = self.main.transcript_parts(text, limit=1000)

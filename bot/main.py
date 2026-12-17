@@ -42,7 +42,7 @@ from .engagement import (
 from .gcal import Calendar
 from .invitations import InvitationMailer
 from .knowledge import CheckinParseError, canonical_section, knowledge_matches, parse_kb_checkin, parse_speaker_checkin
-from .llm import LLM
+from .llm import LLM, LLMTruncatedResponse
 from .meetings import MeetingService, latest_followup, parse_meeting_text
 from .metrics import dept_facts
 from .miniapp_auth import MiniAppAuth
@@ -568,19 +568,100 @@ def transcript_parts(text: str, limit=1800):
     return parts
 
 
+def structured_followup(text: str) -> dict | None:
+    """Читает маркированные поручения по именным блокам без перефразирования и подмены владельцев."""
+    people = db.q("SELECT * FROM people WHERE archived_at IS NULL")
+    tasks, sections = [], set()
+    section = None
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.lower().startswith("#followup"):
+            section = None
+            continue
+        bullet = re.match(r"^[•·]\s*(.+?)\s*$", line)
+        if bullet:
+            if section is None:
+                continue
+            title = bullet.group(1)
+            person = section["person"]
+            is_all = section["label"].casefold() in ("для всех", "всем", "все лиды")
+            owner = "все лиды" if is_all else (
+                "@" + person["username"] if person and person["username"] else
+                person["name"] if person else section["label"]
+            )
+            is_heads = is_all or bool(person and person["role"] == "head")
+            task = {
+                "type": "task", "title": title, "owner": owner,
+                "kind": "ops", "board": "heads" if is_heads else "dept",
+                "dept": "lead" if is_all else (person or {}).get("dept"),
+                "confidence": 0.99,
+            }
+            if is_heads:
+                task["stream"] = "leads"
+            due_match = re.search(r"\bдо\s+(\d{1,2}\.\d{1,2}(?:\.\d{2,4})?)\b", title, re.IGNORECASE)
+            if due_match:
+                task["due"] = parse_date(due_match.group(1))
+            tasks.append(task)
+            sections.add(section["label"])
+            continue
+        if not re.match(r"^[^\w\s]", line):
+            section = None
+            continue
+        label = re.sub(r"^[^\w]+", "", line).strip()
+        if not label:
+            section = None
+            continue
+        label_parts = label.casefold().replace("ё", "е").split()
+        first = label_parts[0].split("-")[0]
+        surname_initial = label_parts[1].strip(".")[:1] if len(label_parts) > 1 else ""
+        matches = []
+        for person in people:
+            name_parts = person["name"].casefold().replace("ё", "е").split()
+            if not name_parts or name_parts[0].split("-")[0] != first:
+                continue
+            if surname_initial and (len(name_parts) < 2 or not name_parts[-1].startswith(surname_initial)):
+                continue
+            matches.append(person)
+        section = {"label": label, "person": matches[0] if len(matches) == 1 else None}
+    if len(tasks) < 3 or len(sections) < 2:
+        return None
+    return {"summary": [f"По структуре фоллоу-апа записано поручений: {len(tasks)}."], "items": tasks}
+
+
 async def analyze_transcript(text: str) -> dict:
-    """Разбирает всю запись: длинный текст отправляется в LLM по частям."""
+    """Разбирает запись по частям; обрезанный LLM-ответ делится и запрашивается повторно."""
+    structured = structured_followup(text)
+    if structured is not None:
+        return structured
     kwargs = {
         "depts": depts_str(), "people": people_str(), "projects": projects_str(),
         "events": events_str(), "open_tasks": tasks_str(db.open_tasks()[:80]),
     }
+
+    async def analyze_part(part):
+        try:
+            return await llm.planerka(text=part, **kwargs)
+        except LLMTruncatedResponse:
+            if len(part) <= 450:
+                raise
+            smaller_parts = transcript_parts(part, limit=max(450, len(part) // 2))
+            if len(smaller_parts) == 1:
+                raise
+            combined_part = {"summary": [], "items": []}
+            for smaller in smaller_parts:
+                result = await analyze_part(smaller)
+                summary = result.get("summary") or []
+                combined_part["summary"].extend([summary] if isinstance(summary, str) else summary)
+                combined_part["items"].extend(result.get("items") or [])
+            return combined_part
+
     combined = {"summary": [], "items": []}
     for part in transcript_parts(text):
-        result = await llm.planerka(text=part, **kwargs)
+        result = await analyze_part(part)
         summary = result.get("summary") or []
-        if isinstance(summary, str):
-            summary = [summary]
-        combined["summary"].extend(summary)
+        combined["summary"].extend([summary] if isinstance(summary, str) else summary)
         combined["items"].extend(result.get("items") or [])
     return combined
 

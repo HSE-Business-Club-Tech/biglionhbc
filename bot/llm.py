@@ -113,10 +113,18 @@ PLANERKA_PROMPT = """Это итоги/расшифровка еженедель
 Текст планёрки:
 {text}
 
-Выдели все поручения (с исполнителем и сроком), решения, встречи и изменения статусов открытых задач.
-Формат ответа — тот же JSON, что и для чатов: {{"items":[...]}} с полями type,title,owner,due,kind,board,stream,project_id,event_id,start,end,participants,date,month,event_kind,event_status,dept,kr,task_id,new_status,new_due,new_owner,recurring,confidence.
+Выдели все поручения (с исполнителем и сроком), решения, встречи и изменения статусов открытых задач ИЗ ТЕКСТА ПЛАНЁРКИ ВЫШЕ.
+Списки людей, открытых задач, проектов и мероприятий — только справочник для существующих ID и точных имён. Не добавляй в ответ объекты из справочника, если о них нет нового факта в тексте планёрки.
+Не дублируй поручения в decisions: decision — только принятое решение без исполнителя. Не создавай meeting для самой планёрки из заголовка #followup. Новую встречу добавляй только при явной дате и времени.
+Сохраняй владельца поручения из текста и используй точное имя из справочника людей; не заменяй его человеком из похожей открытой задачи.
 Планёрку ведут тим-лиды с руководством: задачи для самих главных руководителей помечай board=heads.
-Добавь поле "summary": 3–5 пунктов главного по итогам планёрки."""
+Не включай поля со значением null: указывай только поля, для которых есть фактические данные в тексте.
+Ответ строго JSON с шестью ключами: tasks,decisions,meetings,events,status_updates,summary. Пример:
+{{"tasks":[{{"title":"Отправить приглашение спикеру","owner":"@ivan","due":"2026-12-20","kind":"ops","board":"dept","dept":"sp","confidence":0.98}}],"decisions":[],"meetings":[],"events":[],"status_updates":[],"summary":["Краткий итог"]}}
+Для КАЖДОГО поручения создай отдельный ОБЪЕКТ в tasks с title,dept,confidence. Не используй числа или строки вместо объектов.
+Для task: kind=project|ops|recurring, board=dept|heads, stream=leads|heads|council|univ; дополнительно owner,due,project_id,event_id,kr,recurring.
+Для decisions укажи title,confidence. Для meetings: title,start,end,participants,confidence. Для events: title,date или month,event_kind,event_status,dept,confidence.
+Для status_updates: task_id,new_status,new_due,new_owner,confidence. Поля без фактических данных не включай."""
 
 REPORT_PROMPT = """Ты — операционный директор. Подготовь черновик ежемесячного отчёта по направлению Бизнес-клуба ВШЭ за {month}.
 Направление: {dept}. Лид: {lead}.
@@ -133,26 +141,33 @@ REPORT_PROMPT = """Ты — операционный директор. Подг�
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 
 
+class LLMTruncatedResponse(ValueError):
+    """Ответ модели обрезан по лимиту и не образует валидный JSON."""
+
+
 class LLM:
     def __init__(self, cfg: dict):
         self.client = AsyncOpenAI(api_key=cfg["api_key"], base_url=cfg.get("base_url") or None,
                                   project=cfg.get("project") or None)  # Yandex AI Studio: ID каталога
         self.model = cfg.get("model", "gpt-4.1-mini")
+        self.planerka_model = cfg.get("planerka_model") or self.model.replace("/aliceai-llm-flash", "/aliceai-llm")
 
-    async def _json(self, prompt: str) -> dict:
+    async def _json(self, prompt: str, *, model: str | None = None) -> dict:
         r = await self.client.chat.completions.create(
-            model=self.model, temperature=0,
+            model=model or self.model, temperature=0,
             response_format={"type": "json_object"},
             messages=[{"role": "user", "content": prompt}],
         )
         content = r.choices[0].message.content
         try:
             return json.loads(content)
-        except Exception:
+        except Exception as exc:
+            finish_reason = getattr(r.choices[0], "finish_reason", None)
             logging.getLogger(__name__).warning(
-                "LLM returned invalid JSON: finish_reason=%s, chars=%d",
-                getattr(r.choices[0], "finish_reason", None), len(content or ""),
+                "LLM returned invalid JSON: finish_reason=%s, chars=%d", finish_reason, len(content or ""),
             )
+            if finish_reason == "length":
+                raise LLMTruncatedResponse("Ответ модели обрезан по лимиту") from exc
             return {"items": []}
 
     @staticmethod
@@ -177,7 +192,16 @@ class LLM:
     async def planerka(self, *, text, depts, people, projects, events, open_tasks) -> dict:
         p = PLANERKA_PROMPT.format(**self._ctx(), depts=depts, people=people, open_tasks=open_tasks or "—", text=text)
         p = p.replace("Текст планёрки:", f"Стратегические проекты: {projects}\nМероприятия: {events}\n\nТекст планёрки:")
-        return await self._json(p)
+        result = await self._json(p, model=self.planerka_model)
+        typed_arrays = {"tasks": "task", "decisions": "decision", "meetings": "meeting",
+                        "events": "event", "status_updates": "status_update"}
+        if any(key in result for key in typed_arrays):
+            result["items"] = []
+            for key, item_type in typed_arrays.items():
+                for item in result.get(key) or []:
+                    if isinstance(item, dict):
+                        result["items"].append({"type": item_type, **item})
+        return result
 
     async def report(self, **kw) -> str:
         r = await self.client.chat.completions.create(
