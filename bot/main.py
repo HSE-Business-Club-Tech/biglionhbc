@@ -571,6 +571,13 @@ def transcript_parts(text: str, limit=1800):
 def structured_followup(text: str) -> dict | None:
     """Читает маркированные поручения по именным блокам без перефразирования и подмены владельцев."""
     people = db.q("SELECT * FROM people WHERE archived_at IS NULL")
+    known_names = {person["name"].casefold() for person in people if person.get("name")}
+    for department in SEED["departments"]:
+        for name in (department.get("lead") or "").split(","):
+            name = name.strip()
+            if name and name.casefold() not in known_names:
+                people.append({"name": name, "username": None, "dept": department["id"], "role": "lead"})
+                known_names.add(name.casefold())
     tasks, sections = [], set()
     section = None
     for raw_line in text.splitlines():

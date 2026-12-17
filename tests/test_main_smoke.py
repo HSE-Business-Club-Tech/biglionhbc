@@ -897,6 +897,9 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
 
 💻 Инсаф
 • Посчитать стоимость Яндекс.Клауда до 10.01 и отметить Диму К.
+
+🚗 Полина Н.
+• Собрать прототип платформы
 """
         people = [
             {"name": "Лиза Ходус", "username": None, "dept": "lead", "role": "head"},
@@ -907,13 +910,15 @@ class MainSmokeTest(unittest.IsolatedAsyncioTestCase):
              patch.object(self.main.llm, "planerka", new=AsyncMock()) as planerka:
             result = await self.main.analyze_transcript(text)
         planerka.assert_not_awaited()
-        self.assertEqual(len(result["items"]), 4)
+        self.assertEqual(len(result["items"]), 5)
         self.assertEqual(result["items"][0]["owner"], "Лиза Ходус")
         self.assertEqual(result["items"][0]["dept"], "lead")
         self.assertEqual(result["items"][2]["owner"], "Вика Гливина")
         self.assertEqual(result["items"][2]["dept"], "event")
         self.assertEqual(result["items"][3]["owner"], "Инсаф Мингазов")
         self.assertEqual(result["items"][3]["due"], "2027-01-10")
+        self.assertEqual(result["items"][4]["owner"], "Полина Негробова")
+        self.assertEqual(result["items"][4]["dept"], "intl")
 
     async def test_planerka_typed_arrays_are_normalized_to_items(self):
         real_llm = object.__new__(self.main.LLM)

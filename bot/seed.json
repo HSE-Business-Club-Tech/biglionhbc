@@ -50,6 +50,11 @@
    "id": "zk",
    "name": "Закрытый Клуб",
    "lead": "Соня Конотоп"
+  },
+  {
+   "id": "intl",
+   "name": "International",
+   "lead": "Полина Негробова"
   }
  ],
  "objectives": [

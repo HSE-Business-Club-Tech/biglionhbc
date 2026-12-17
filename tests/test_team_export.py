@@ -34,6 +34,14 @@ class TeamExportTest(unittest.TestCase):
         self.assertEqual(counts["it"], 2)
         self.assertEqual(counts["brand"], 0)
 
+    def test_international_department_has_its_lead(self):
+        payload = build_payload(self.db, self.seed, [])
+        department = next(item for item in payload["departments"] if item["id"] == "intl")
+        self.assertEqual(department["name"], "International")
+        self.assertEqual(department["lead"], "Полина Негробова")
+        self.assertEqual(department["member_count"], 0)
+        self.assertIsNotNone(self.db.ops.get("direction", "intl"))
+
 
 if __name__ == "__main__":
     unittest.main()
