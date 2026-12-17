@@ -17,13 +17,7 @@
 .booking-meeting.independent{background:var(--offset);color:var(--muted);font-weight:550}
 .booking-empty{display:flex;flex-direction:column;gap:6px;padding:26px 20px;color:var(--muted);line-height:1.5}
 .booking-empty strong{color:var(--primary)}
-.booking-history{margin-top:12px;overflow:hidden}
-.booking-history>summary{display:flex;align-items:center;gap:8px;min-height:52px;padding:14px 20px;color:var(--primary);font-weight:650;cursor:pointer}
-.booking-history>summary::marker{color:var(--primary)}
-.booking-history[hidden]{display:none!important}
-.booking-history .booking-row{background:#fbfdff}
-.booking-history .booking-row:hover{background:#f5f9fe}
 .booking-delete-note{margin:0;color:var(--text);line-height:1.6}
 @media(max-width:900px){.booking-row{grid-template-columns:145px minmax(0,1fr)}.booking-meeting{grid-column:2;justify-self:start;text-align:left}}
-@media(max-width:700px){.booking-section .sh{align-items:flex-start;flex-direction:column}.booking-section .sh .btn{width:100%}.booking-row{grid-template-columns:1fr;gap:10px;padding:16px}.booking-time{flex-direction:row;align-items:baseline;gap:10px}.booking-meeting{grid-column:auto;justify-self:start}.booking-history>summary{padding-left:16px;padding-right:16px}}
+@media(max-width:700px){.booking-section .sh{align-items:flex-start;flex-direction:column}.booking-section .sh .btn{width:100%}.booking-row{grid-template-columns:1fr;gap:10px;padding:16px}.booking-time{flex-direction:row;align-items:baseline;gap:10px}.booking-meeting{grid-column:auto;justify-self:start}}
 @media(prefers-reduced-motion:reduce){.booking-row{transition:none}}

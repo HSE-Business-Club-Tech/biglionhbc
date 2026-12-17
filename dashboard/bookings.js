@@ -70,13 +70,8 @@
     const active = bookings.filter(item => item.status !== 'cancelled');
     const upcoming = active.filter(item => (parseDate(item.end || item.start)?.getTime() || 0) >= now.getTime())
       .sort((a, b) => String(a.start).localeCompare(String(b.start)));
-    const past = active.filter(item => (parseDate(item.end || item.start)?.getTime() || 0) < now.getTime())
-      .sort((a, b) => String(b.start).localeCompare(String(a.start)));
-    $('bookingSummary').textContent = `${upcoming.length} предстоящих · ${past.length} в истории`;
+    $('bookingSummary').textContent = `${upcoming.length} предстоящих`;
     $('bookingList').innerHTML = upcoming.length ? upcoming.map(bookingRow).join('') : '<div class="booking-empty"><strong>Предстоящих броней нет</strong><span>Добавьте аудиторию или пространство КЦ — запись появится здесь и сохранится в общей базе.</span></div>';
-    $('bookingHistory').hidden = !past.length;
-    $('bookingHistoryCount').textContent = String(past.length);
-    $('bookingPastList').innerHTML = past.map(bookingRow).join('');
   }
 
   function renderMeetingOptions(selected = '') {
@@ -249,10 +244,6 @@
 
   $('bookingAdd').addEventListener('click', () => openEditor());
   $('bookingList').addEventListener('click', event => {
-    const button = event.target.closest('[data-booking-id]');
-    if (button) openEditor(bookingById(button.dataset.bookingId));
-  });
-  $('bookingPastList').addEventListener('click', event => {
     const button = event.target.closest('[data-booking-id]');
     if (button) openEditor(bookingById(button.dataset.bookingId));
   });
