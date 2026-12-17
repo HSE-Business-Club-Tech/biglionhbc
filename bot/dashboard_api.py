@@ -1,4 +1,4 @@
-"""HTTP API раздела «Пользователи» дашборда.
+"""HTTP API раздела «Команда» дашборда.
 
 Использует общий Operations-слой бота: версии, аудит и блокировки SQLite сохраняются.
 В production сервер запускается внутри bot.main и доступен только через nginx.
@@ -194,6 +194,17 @@ class UserDirectory:
         )
         retries = await self._retry_missing_invitations(current, updated)
         return {"user": updated, "invitations": retries}
+
+    def delete_user(self, user_id, data):
+        if not isinstance(data, dict) or set(data) != {"version"} or isinstance(data.get("version"), bool):
+            raise ValidationError("Передайте актуальную версию карточки.")
+        version = data.get("version")
+        if not isinstance(version, int) or version < 1:
+            raise ValidationError("Укажите актуальную версию карточки.")
+        deleted = self.db.ops.delete(
+            "person", user_id, source="dashboard:team", expected_version=version,
+        )
+        return {"user": deleted}
 
     async def _retry_missing_invitations(self, previous, updated):
         username = (updated.get("username") or "").casefold()
@@ -827,12 +838,15 @@ class DashboardAPIServer:
                     calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
                     booking_match = re.fullmatch(r"/api/bookings/(B\d+)", path)
                     artifact_match = re.fullmatch(r"/api/artifacts/(\d+)", path)
+                    user_match = re.fullmatch(r"/api/users/(-?\d+)", path)
                     if calendar_match:
                         result = api.delete_calendar_meeting(calendar_match.group(1), self._body())
                     elif booking_match:
                         result = api.delete_booking(booking_match.group(1), self._body())
                     elif artifact_match:
                         result = api.delete_artifact(int(artifact_match.group(1)), self._body())
+                    elif user_match:
+                        result = api.delete_user(int(user_match.group(1)), self._body())
                     else:
                         return self._json(404, {"error": "Объект не найден."})
                     return self._json(200, result)
@@ -867,6 +881,9 @@ class DashboardAPIServer:
 
     def create_user(self, data):
         return self.directory.create_user(data)
+
+    def delete_user(self, user_id, data):
+        return self.directory.delete_user(user_id, data)
 
     def task_payload(self):
         return self.board.payload()

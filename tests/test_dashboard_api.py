@@ -119,6 +119,18 @@ class DirectoryTest(unittest.IsolatedAsyncioTestCase):
         history = self.db.ops.history("person", 42)
         self.assertEqual(history[0]["source"], "dashboard:team")
 
+    def test_delete_user_uses_version_and_audit(self):
+        invalid = [None, {}, {"version": True}, {"version": 0}, {"version": 1, "name": "Лишнее поле"}]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                self.directory.delete_user(42, data)
+        result = self.directory.delete_user(42, {"version": 1})
+        self.assertEqual(result["user"]["name"], "Иван")
+        self.assertIsNone(self.db.ops.get("person", 42))
+        history = self.db.ops.history("person", 42)
+        self.assertEqual(history[0]["action"], "delete")
+        self.assertEqual(history[0]["source"], "dashboard:team")
+
     async def test_invalid_team_fields_and_duplicate_username_are_rejected(self):
         invalid = [
             {"version": 1, "birth_date": "2023-02-29"},
@@ -328,6 +340,23 @@ class HttpTest(unittest.TestCase):
         stored = next(user for user in payload["users"] if user["user_id"] == user_id)
         self.assertEqual(stored["position"], "Координатор")
         self.assertEqual(stored["phone"], "+7 900 000-00-00")
+
+    def test_http_delete_user_and_read_back(self):
+        status, payload = self.request("/api/users", "POST", {
+            "name": "Удаляемый участник", "dept": "event", "role": "lead",
+            "contacts": "Дополнительный контакт", "notes": "Примечание",
+        })
+        self.assertEqual(status, 201)
+        user_id = payload["user"]["user_id"]
+        self.assertEqual(payload["user"]["role"], "lead")
+        status, payload = self.request(f"/api/users/{user_id}", "DELETE", {"version": 1})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["user"]["name"], "Удаляемый участник")
+        status, payload = self.request("/api/users")
+        self.assertEqual(status, 200)
+        self.assertNotIn(user_id, [user["user_id"] for user in payload["users"]])
+        status, payload = self.request(f"/api/users/{user_id}", "DELETE", {"version": 1})
+        self.assertEqual(status, 404)
 
     def test_http_create_user_rejects_cross_origin_write(self):
         status, payload = self.request(

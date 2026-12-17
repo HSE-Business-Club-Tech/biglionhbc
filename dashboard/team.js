@@ -64,13 +64,21 @@
     $('teamName').value = user?.name || '';
     $('teamUsername').value = user?.username || '';
     $('teamPosition').value = user?.position || '';
+    const role = user?.role || 'member';
+    if (!Array.from($('teamRole').options).some(option => option.value === role)) {
+      $('teamRole').insertAdjacentHTML('beforeend', `<option value="${esc(role)}">${esc(role)}</option>`);
+    }
+    $('teamRole').value = role;
     $('teamEmail').value = user?.email || '';
     $('teamPhone').value = user?.phone || '';
+    $('teamContacts').value = user?.contacts || '';
     $('teamEducation').value = user?.education_program || '';
     $('teamBirthDate').value = user?.birth_date || '';
     $('teamStatus').value = user?.status || 'tasks';
+    $('teamNotes').value = user?.notes || '';
     renderDirections(user || { dept, departments: [] });
     $('teamArchive').hidden = !user;
+    $('teamDelete').hidden = !user;
     $('teamSave').textContent = user ? 'Сохранить изменения' : 'Добавить участника';
     feedback('teamFormFeedback', '');
     $('teamDialog').showModal();
@@ -83,6 +91,7 @@
     saving = false;
     $('teamSave').disabled = false;
     $('teamArchive').disabled = false;
+    $('teamDelete').disabled = false;
   }
 
   function searchMatch(user) {
@@ -177,9 +186,10 @@
   function formData() {
     return {
       name: $('teamName').value.trim(), username: $('teamUsername').value.trim(), dept: $('teamDept').value,
-      position: $('teamPosition').value.trim(), email: $('teamEmail').value.trim(), phone: $('teamPhone').value.trim(),
+      position: $('teamPosition').value.trim(), role: $('teamRole').value,
+      email: $('teamEmail').value.trim(), phone: $('teamPhone').value.trim(), contacts: $('teamContacts').value.trim(),
       education_program: $('teamEducation').value.trim(), birth_date: $('teamBirthDate').value,
-      status: $('teamStatus').value,
+      status: $('teamStatus').value, notes: $('teamNotes').value.trim(),
       departments: [...$('teamDepartmentsChecks').querySelectorAll('input:checked')].map(input => input.value),
     };
   }
@@ -226,7 +236,9 @@
     const user = users.find(item => String(item.user_id) === String(selectedId));
     if (!user || saving || !window.confirm(`Перевести ${displayName(user)} в архив? Участник исчезнет из активной команды, но его карточка сохранится.`)) return;
     saving = true;
+    $('teamSave').disabled = true;
     $('teamArchive').disabled = true;
+    $('teamDelete').disabled = true;
     feedback('teamFormFeedback', 'Переводим в архив…', 'busy');
     try {
       const result = await request(`/api/users/${user.user_id}`, { method: 'PUT', body: JSON.stringify({ version: user.version, archived: true }) });
@@ -237,7 +249,35 @@
     } catch (error) {
       feedback('teamFormFeedback', error.message, 'error');
       saving = false;
+      $('teamSave').disabled = false;
       $('teamArchive').disabled = false;
+      $('teamDelete').disabled = false;
+    }
+  });
+  $('teamDelete').addEventListener('click', async () => {
+    const user = users.find(item => String(item.user_id) === String(selectedId));
+    if (!user || saving || !window.confirm(`Удалить карточку ${displayName(user)} совсем? Это действие нельзя отменить. Если участник уходит из команды, лучше перевести его в архив.`)) return;
+    saving = true;
+    $('teamSave').disabled = true;
+    $('teamArchive').disabled = true;
+    $('teamDelete').disabled = true;
+    feedback('teamFormFeedback', 'Удаляем карточку…', 'busy');
+    try {
+      const name = displayName(user);
+      await request(`/api/users/${user.user_id}`, {
+        method: 'DELETE', body: JSON.stringify({ version: user.version }),
+      });
+      users = users.filter(item => String(item.user_id) !== String(user.user_id));
+      closeEditor();
+      render();
+      feedback('teamFeedback', `${name}: карточка удалена.`, 'success');
+    } catch (error) {
+      const prefix = error.status === 409 ? 'Карточка уже изменена. Закройте форму, обновите список и повторите удаление. ' : '';
+      feedback('teamFormFeedback', prefix + error.message, 'error');
+      saving = false;
+      $('teamSave').disabled = false;
+      $('teamArchive').disabled = false;
+      $('teamDelete').disabled = false;
     }
   });
   $('teamForm').addEventListener('submit', async event => {
@@ -246,6 +286,7 @@
     saving = true;
     $('teamSave').disabled = true;
     $('teamArchive').disabled = true;
+    $('teamDelete').disabled = true;
     feedback('teamFormFeedback', selectedId === null ? 'Добавляем участника…' : 'Сохраняем карточку…', 'busy');
     try {
       const creating = selectedId === null;
@@ -265,6 +306,7 @@
       saving = false;
       $('teamSave').disabled = false;
       $('teamArchive').disabled = false;
+      $('teamDelete').disabled = false;
     }
   });
 
