@@ -532,10 +532,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         <div class="calendar-dialog-body">
           <div class="form-feedback" id="followupFeedback" role="status" aria-live="polite"></div>
           <div class="form-grid">
-            <label class="field full"><span>Итоги встречи *</span><textarea id="followupSummary" class="calendar-summary" maxlength="20000" required placeholder="Что обсудили и к какому результату пришли"></textarea></label>
-            <label class="field full"><span>Решения</span><textarea id="followupDecisions" placeholder="Каждое решение с новой строки"></textarea></label>
-            <label class="field full"><span>Поручения</span><textarea id="followupTasks" placeholder="Каждое поручение с новой строки"></textarea></label>
-            <label class="field full"><span>Состояние</span><select id="followupState"><option value="draft">Черновик</option><option value="ready">Готов к доставке</option></select></label>
+            <label class="field full"><span>Фоллоу-ап *</span><textarea id="followupSummary" class="calendar-summary" rows="14" maxlength="20000" required placeholder="Итоги, решения и поручения — в свободной форме"></textarea></label>
           </div>
           <p class="calendar-form-note">Сохранение не создаёт задачи автоматически и не отправляет сообщения. Готовый фоллоу-ап попадёт в общий процесс доставки бота.</p>
         </div>

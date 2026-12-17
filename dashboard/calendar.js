@@ -9,7 +9,6 @@
     ['admin', 'Встреча с администрацией'], ['interview', 'Собеседование'],
     ['partner_call', 'Партнёрский звонок'], ['trip', 'Поездка'], ['one_on_one', '1-1'],
   ];
-  const FOLLOWUP_STATES = { draft: 'Черновик', ready: 'Готов к доставке', partial: 'Доставлен частично', delivered: 'Доставлен', error: 'Ошибка доставки', missing: 'Не заполнен' };
   const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
   const dayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   const archiveDateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -75,6 +74,12 @@
       .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
   }
 
+  function followupText(followup) {
+    if (!followup) return '';
+    return [followup.summary, ...(followup.decisions || []), ...(followup.tasks || [])]
+      .map(value => String(value || '').trim()).filter(Boolean).join('\n');
+  }
+
   function stepName(task) {
     const event = (D.events || []).find(item => item.id === task.event_id);
     let title = task.title || '';
@@ -138,8 +143,8 @@
     const date = parseDate(meeting.start);
     const kind = kindLabels[meeting.kind] ? meeting.kind : 'team';
     const participants = (meeting.participants || []).join(', ') || 'Участники не указаны';
-    const state = followup ? (FOLLOWUP_STATES[followup.state] || followup.state) : 'Фоллоу-ап не заполнен';
-    return `<button type="button" class="calendar-archive-row kind-${esc(kind)}" data-meeting-id="${esc(meeting.uid)}"><span class="calendar-archive-top"><span class="calendar-archive-title">${esc(meeting.title)}</span><time class="calendar-archive-date" datetime="${esc(meeting.start)}">${date ? esc(archiveDateFormat.format(date)) : esc(meeting.start)}</time></span><span class="calendar-archive-meta">${esc(participants)}</span>${followup?.summary ? `<span class="calendar-archive-summary">${esc(followup.summary)}</span>` : ''}<span class="calendar-archive-followup ${followup && followup.state !== 'draft' ? 'ready' : ''}">${esc(state)}</span></button>`;
+    const summary = followupText(followup);
+    return `<button type="button" class="calendar-archive-row kind-${esc(kind)}" data-meeting-id="${esc(meeting.uid)}"><span class="calendar-archive-top"><span class="calendar-archive-title">${esc(meeting.title)}</span><time class="calendar-archive-date" datetime="${esc(meeting.start)}">${date ? esc(archiveDateFormat.format(date)) : esc(meeting.start)}</time></span><span class="calendar-archive-meta">${esc(participants)}</span>${summary ? `<span class="calendar-archive-summary">${esc(summary)}</span>` : ''}</button>`;
   }
 
   function renderArchive(kind, target, countTarget) {
@@ -238,7 +243,7 @@
       container.innerHTML = '<h4>Фоллоу-ап</h4><div class="followup-state">Итоги ещё не заполнены. Нажмите «Фоллоу-ап», чтобы добавить их.</div>';
       return;
     }
-    container.innerHTML = `<h4>Фоллоу-ап · ${esc(FOLLOWUP_STATES[followup.state] || followup.state)}</h4><p>${esc(followup.summary)}</p>${followup.decisions?.length ? `<strong>Решения</strong><ul>${followup.decisions.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}${followup.tasks?.length ? `<strong>Поручения</strong><ul>${followup.tasks.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}${followup.deliveries?.length ? `<div class="followup-state">Доставка: ${esc(followup.deliveries.map(item => `${item.chat_id}: ${item.state}`).join(' · '))}</div>` : ''}`;
+    container.innerHTML = `<h4>Фоллоу-ап</h4><p>${esc(followupText(followup))}</p>${followup.deliveries?.length ? `<div class="followup-state">Доставка: ${esc(followup.deliveries.map(item => `${item.chat_id}: ${item.state}`).join(' · '))}</div>` : ''}`;
   }
 
   function openEditor(meeting = null) {
@@ -332,10 +337,7 @@
     const followup = followupOf(meeting);
     followupVersion = followup?.version || 0;
     $('followupMeetingTitle').textContent = `${meeting.uid} · ${meeting.title}`;
-    $('followupSummary').value = followup?.summary || '';
-    $('followupDecisions').value = (followup?.decisions || []).join('\n');
-    $('followupTasks').value = (followup?.tasks || []).join('\n');
-    $('followupState').value = followup?.state === 'draft' ? 'draft' : 'ready';
+    $('followupSummary').value = followupText(followup);
     feedback('followupFeedback', '');
     if ($('meetingDialog').open) $('meetingDialog').close();
     $('followupDialog').showModal();
@@ -396,8 +398,6 @@
     }
   }
 
-  const lines = value => value.split('\n').map(item => item.trim()).filter(Boolean);
-
   async function saveFollowup(event) {
     event.preventDefault();
     if (saving) return;
@@ -409,9 +409,11 @@
     try {
       const result = await request(`/api/calendar/${encodeURIComponent(meeting.uid)}/followup`, {
         method: 'PUT', body: JSON.stringify({
-          version: followupVersion, summary: $('followupSummary').value,
-          decisions: lines($('followupDecisions').value), tasks: lines($('followupTasks').value),
-          state: $('followupState').value,
+          version: followupVersion,
+          summary: $('followupSummary').value,
+          decisions: [],
+          tasks: [],
+          state: 'ready',
         }),
       });
       upsertMeeting(result.meeting);
