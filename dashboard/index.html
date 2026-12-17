@@ -309,6 +309,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <link rel="stylesheet" href="/airport.css">
 <link rel="stylesheet" href="/team.css">
 <link rel="stylesheet" href="/calendar.css">
+<link rel="stylesheet" href="/bookings.css">
 <link rel="stylesheet" href="/content.css">
 </head>
 <body>
@@ -438,6 +439,39 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         <div class="tplg" id="tpls"></div>
       </details>
     </section>
+    <section class="booking-section">
+      <div class="sh"><div><h2>Наши брони</h2><span class="hint">Аудитории и пространства на разные даты · в первую очередь КЦ</span></div><button class="btn primary" type="button" id="bookingAdd" disabled>+ Добавить бронь</button></div>
+      <div class="form-feedback" id="bookingFeedback" role="status" aria-live="polite"></div>
+      <p class="booking-summary" id="bookingSummary">Загрузка броней…</p>
+      <div class="card booking-list" id="bookingList"></div>
+      <details class="card booking-history" id="bookingHistory" hidden><summary>Прошедшие брони · <span id="bookingHistoryCount">0</span></summary><div id="bookingPastList"></div></details>
+    </section>
+    <dialog class="calendar-dialog" id="bookingDialog" aria-labelledby="bookingDialogTitle">
+      <form id="bookingForm" autocomplete="off">
+        <div class="calendar-dialog-head"><div><h3 id="bookingDialogTitle">Новая бронь</h3><p id="bookingDialogMeta"></p></div><button class="btn secondary icon" type="button" id="bookingClose" aria-label="Закрыть карточку">×</button></div>
+        <div class="calendar-dialog-body">
+          <input type="hidden" id="bookingVersion">
+          <div class="form-feedback" id="bookingFormFeedback" role="status" aria-live="polite"></div>
+          <div class="form-grid">
+            <label class="field full"><span>Для чего забронировано *</span><input id="bookingTitle" maxlength="200" required placeholder="Например, открытый ивент или планёрка лидов"></label>
+            <label class="field"><span>Пространство *</span><input id="bookingVenue" list="bookingVenueOptions" maxlength="120" required placeholder="КЦ"><datalist id="bookingVenueOptions"><option value="КЦ"></option></datalist></label>
+            <label class="field"><span>Аудитория *</span><input id="bookingRoom" maxlength="120" required placeholder="Например, 301 или переговорная 2"></label>
+            <label class="field"><span>Начало *</span><input id="bookingStart" type="datetime-local" required></label>
+            <label class="field"><span>Окончание *</span><input id="bookingEnd" type="datetime-local" required></label>
+            <label class="field full"><span>Связанная встреча</span><select id="bookingMeeting"><option value="">Без привязки к встрече</option></select><small>Можно связать бронь с событием из календаря или оставить самостоятельной записью.</small></label>
+            <label class="field full"><span>Комментарий</span><textarea id="bookingComments" maxlength="5000" placeholder="Контакт ответственного, рассадка, оборудование или детали подтверждения"></textarea></label>
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn primary" type="submit" id="bookingSave">Добавить бронь</button><button class="btn secondary" type="button" id="bookingCancel">Отмена</button><button class="btn secondary danger" type="button" id="bookingDelete" hidden>Удалить бронь</button></div>
+      </form>
+    </dialog>
+    <dialog class="calendar-dialog calendar-delete-dialog" id="bookingDeleteDialog" aria-labelledby="bookingDeleteTitle">
+      <form id="bookingDeleteForm">
+        <div class="calendar-dialog-head"><div><h3 id="bookingDeleteTitle">Удалить бронь?</h3><p id="bookingDeleteTitleText"></p></div><button class="btn secondary icon" type="button" id="bookingDeleteClose" aria-label="Закрыть подтверждение">×</button></div>
+        <div class="calendar-dialog-body"><div class="form-feedback" id="bookingDeleteFeedback" role="status" aria-live="polite"></div><p class="booking-delete-note">Запись исчезнет из списка актуальных и прошедших броней. История изменений сохранится в общей базе.</p></div>
+        <div class="form-actions"><button class="btn primary danger-confirm" type="submit" id="bookingDeleteConfirm">Да, удалить</button><button class="btn secondary" type="button" id="bookingDeleteCancel">Вернуться к брони</button></div>
+      </form>
+    </dialog>
     <dialog class="calendar-dialog" id="meetingDialog" aria-labelledby="meetingDialogTitle">
       <form id="meetingForm" autocomplete="off">
         <div class="calendar-dialog-head"><div><h3 id="meetingDialogTitle">Новая встреча</h3><p id="meetingDialogMeta"></p></div><button class="btn secondary icon" type="button" id="meetingClose" aria-label="Закрыть карточку">×</button></div>
@@ -723,6 +757,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 <script src="users.js"></script>
 <script src="team.js"></script>
 <script src="/calendar.js"></script>
+<script src="/bookings.js"></script>
 <script src="/activities.js"></script>
 <script src="/knowledge.js"></script>
 <script>

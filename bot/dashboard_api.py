@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import yaml
 
+from .bookings import RoomBookings
 from .dashboard_content import (
     MAX_ATTACHMENT_BYTES, ActivityBoard, KnowledgeBase, UploadTooLargeError,
 )
@@ -597,6 +598,7 @@ class DashboardAPIServer:
         self.board = board or TaskBoard(db)
         self.meetings = MiniMeetings(db, meeting_service)
         self.calendar = DashboardCalendar(db, self.meetings)
+        self.bookings = RoomBookings(db, self.meetings)
         self.knowledge = KnowledgeBase(db)
         self.activities = ActivityBoard(
             db, self.meetings, attachment_root or ROOT / "data" / "attachments",
@@ -674,6 +676,8 @@ class DashboardAPIServer:
                         return self._json(200, api.task_payload())
                     if parsed.path == "/api/calendar":
                         return self._json(200, api.calendar_payload())
+                    if parsed.path == "/api/bookings":
+                        return self._json(200, api.bookings_payload())
                     if parsed.path == "/api/knowledge":
                         return self._json(200, api.knowledge_payload())
                     if parsed.path == "/api/activities":
@@ -709,6 +713,8 @@ class DashboardAPIServer:
                         result = api.create_task(self._body())
                     elif path == "/api/calendar":
                         result = api.create_calendar_meeting(self._body())
+                    elif path == "/api/bookings":
+                        result = api.create_booking(self._body())
                     elif path == "/api/knowledge":
                         result = api.create_knowledge_item(self._body())
                     elif path == "/api/users":
@@ -745,6 +751,7 @@ class DashboardAPIServer:
                     task_match = re.fullmatch(r"/api/tasks/(T\d+)", path)
                     calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
                     calendar_followup_match = re.fullmatch(r"/api/calendar/(M\d+)/followup", path)
+                    booking_match = re.fullmatch(r"/api/bookings/(B\d+)", path)
                     knowledge_match = re.fullmatch(r"/api/knowledge/(K\d+)", path)
                     mini_task_match = re.fullmatch(r"/api/mini/tasks/(T\d+)", path)
                     mini_followup_match = re.fullmatch(r"/api/mini/meetings/(M\d+)/followup", path)
@@ -753,6 +760,8 @@ class DashboardAPIServer:
                         result = api.update_calendar_followup(calendar_followup_match.group(1), self._body())
                     elif calendar_match:
                         result = api.update_calendar_meeting(calendar_match.group(1), self._body())
+                    elif booking_match:
+                        result = api.update_booking(booking_match.group(1), self._body())
                     elif knowledge_match:
                         result = api.update_knowledge_item(knowledge_match.group(1), self._body())
                     elif mini_task_match:
@@ -791,9 +800,13 @@ class DashboardAPIServer:
                         return self._json(403, {"error": "Запрос с другого источника отклонён."})
                     path = urlparse(self.path).path
                     calendar_match = re.fullmatch(r"/api/calendar/(M\d+)", path)
-                    if not calendar_match:
+                    booking_match = re.fullmatch(r"/api/bookings/(B\d+)", path)
+                    if calendar_match:
+                        result = api.delete_calendar_meeting(calendar_match.group(1), self._body())
+                    elif booking_match:
+                        result = api.delete_booking(booking_match.group(1), self._body())
+                    else:
                         return self._json(404, {"error": "Объект не найден."})
-                    result = api.delete_calendar_meeting(calendar_match.group(1), self._body())
                     return self._json(200, result)
                 except ConflictError as exc:
                     return self._json(409, {"error": str(exc), "current": exc.current})
@@ -854,7 +867,19 @@ class DashboardAPIServer:
         return self.meetings.save_followup(meeting_id, data, actor_id)
 
     def calendar_payload(self):
-        return self.calendar.payload()
+        return {**self.calendar.payload(), **self.bookings.payload()}
+
+    def bookings_payload(self):
+        return self.bookings.payload()
+
+    def create_booking(self, data):
+        return self.bookings.create(data)
+
+    def update_booking(self, booking_id, data):
+        return self.bookings.update(booking_id, data)
+
+    def delete_booking(self, booking_id, data):
+        return self.bookings.cancel(booking_id, data)
 
     def create_calendar_meeting(self, data):
         return asyncio.run(self.calendar.create(data))

@@ -157,6 +157,24 @@ CREATE TABLE IF NOT EXISTS knowledge_items (
   updated_at TEXT,
   version INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS room_bookings (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  venue TEXT NOT NULL,
+  room TEXT NOT NULL,
+  start TEXT NOT NULL,
+  end TEXT NOT NULL,
+  meeting_id TEXT,
+  comments TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_by INTEGER,
+  updated_by INTEGER,
+  created_at TEXT,
+  updated_at TEXT,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_room_bookings_schedule ON room_bookings(status, start);
+CREATE INDEX IF NOT EXISTS idx_room_bookings_meeting ON room_bookings(meeting_id);
 CREATE TABLE IF NOT EXISTS motivations (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -362,7 +380,7 @@ class DB:
                     "leads" if "планерк" in title and "лид" in title else "team"
                 )
                 self.c.execute("UPDATE meetings SET kind=? WHERE uid=?", (kind, row["uid"]))
-        self.c.execute("PRAGMA user_version=9")
+        self.c.execute("PRAGMA user_version=10")
         self.c.commit()
 
     @contextmanager

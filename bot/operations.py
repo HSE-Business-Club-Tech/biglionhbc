@@ -137,6 +137,15 @@ ENTITIES: dict[str, EntitySpec] = {
         },
         order_by="start",
     ),
+    "room_booking": EntitySpec(
+        table="room_bookings", prefix="B", fields=(
+            "title", "venue", "room", "start", "end", "meeting_id", "comments", "status",
+            "created_by", "updated_by",
+        ),
+        required=("title", "venue", "room", "start", "end"),
+        defaults={"status": "active"}, choices={"status": ("active", "cancelled")},
+        order_by="start",
+    ),
     "followup": EntitySpec(
         table="followups", prefix="F", fields=(
             "meeting_id", "summary", "decisions", "tasks", "links", "recipients", "deliveries", "state",

@@ -178,6 +178,7 @@
     $('calendarPeople').innerHTML = people.map(person => `<option value="@${esc(person.username)}">${esc(person.name || person.username)}${person.email ? ' · ' + esc(person.email) : ' · email не указан'}</option>`).join('');
     renderKindOptions($('meetingKind').value || 'team');
     render();
+    window.dispatchEvent(new CustomEvent('club:calendar-payload', { detail: payload }));
   }
 
   async function loadCalendar(options = {}) {
